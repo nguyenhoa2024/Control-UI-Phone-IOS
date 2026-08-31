@@ -1652,7 +1652,7 @@ Cũng vì vậy mà thêm chỉ báo trên giao diện: để lần sau người
 
 #### Vì sao tên bị cắt
 Mỗi dòng thư mục có BỐN nút thao tác luôn nằm đó (file mới, tải lên, đổi tên, xoá),
-chiếm hết chỗ nên tên phải cắt cụt: , .
+chiếm hết chỗ nên tên phải cắt cụt: `FB_CO…`, `FILE_H…`.
 
 #### Đã làm
 - **Gom 4 nút vào MỘT nút ba chấm** — bấm mới hiện. Tên thư mục được trả lại chỗ,
@@ -1670,7 +1670,7 @@ chiếm hết chỗ nên tên phải cắt cụt: , .
 | iPhone 390 | 342px (xuống dòng) | KHÔNG | không | 30px |
 | Phone 360 | 312px | KHÔNG | không | 30px |
 
-Tên hiện đủ: ,  (trước là , ).
+Tên hiện đủ: `FB_COOKIE_XT`, `FILE_HE_THONG` (trước là `FB_CO…`, `FILE_H…`).
 Tìm "AEO": 5 → 2 thư mục. Đổi Z→A và Mới nhất đều đảo đúng thứ tự. Không lỗi JS.
 
 ## Đã rà, KHÔNG cần sửa
