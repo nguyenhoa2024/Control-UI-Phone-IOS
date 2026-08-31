@@ -337,10 +337,9 @@
                  cộng lại ~150–250ms; ảnh rời chỉ ~86ms và luôn vẽ tấm MỚI NHẤT vừa về.
                  Đo thật cho thấy điều khiển qua H.264 kém mượt hẳn — đúng như người dùng phản ánh.
                  Băng thông giờ đã dư (4,17 MB/giây) nên đổi băng thông lấy độ nhạy là xứng đáng. */
-  /* CẢ HAI loại phiên đều mở MỘT kênh; SERVER quyết định gửi gì qua kênh đó:
-       khách CHỈ XEM   -> gửi H.264 (loại 1,2), tiết kiệm băng thông 5–20 lần
-       khách ĐIỀU KHIỂN -> gửi ảnh rời (loại 3), ưu tiên độ nhạy tay
-     Trình duyệt chỉ việc vẽ thứ nhận được. Kênh hỏng -> tự quay về cách tự hỏi ảnh. */
+  /* Server gửi H.264 (loại 1,2) cho CẢ HAI loại phiên. Loại 3 (ảnh rời) vẫn giữ trong mã
+     làm đường lui phòng khi bộ mã hoá không chạy được.
+     Trình duyệt chỉ việc vẽ thứ nhận được; kênh hỏng thì tự quay về cách tự hỏi ảnh. */
   h264Start();
   pump();                       // chạy lúc đầu cho có hình ngay; kênh đẩy lên là tự dừng
 

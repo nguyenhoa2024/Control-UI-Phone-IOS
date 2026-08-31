@@ -1518,6 +1518,57 @@ Băng thông cứ để cửa sổ-theo-byte lo: mạng đông thì độ trễ 
 - **Đừng chặn cứng bằng cách vứt việc đã làm xong.** Muốn giới hạn nhịp thì phải giảm
   ở khâu PHÁT LỆNH, không phải khâu gửi kết quả — vứt kết quả là phí hai lần.
 
+### 52. TÔI ĐÃ KẾT LUẬN SAI Ở MỤC 45 — đường khách quay lại H.264
+
+**Câu hỏi của người dùng:** "So sánh thử tại sao điều khiển 1 devices ở Control All
+và 1 devices ở link khác, cái ở Control All mượt hơn là sao"
+
+Câu hỏi này mâu thuẫn trực tiếp với kết luận của tôi ở mục 45 (H.264 kém hơn cho điều khiển).
+Người dùng đúng, tôi sai.
+
+#### Đo xen kẽ, CÙNG máy, cùng lúc, qua tên miền
+| | Control All (H.264) | Link khách (ảnh rời) |
+|---|---|---|
+| Nhịp hình | **20,3** | 8,9 |
+| Băng thông | **55 KB/s** | 576 KB/s |
+| Độ trễ 90% | **127ms** | 301ms |
+| Tệ nhất | **381ms** | 897–2209ms |
+| Khung cách >100ms (giật thấy được) | **14–19%** | **36–39%** |
+
+H.264 thắng ở MỌI chỉ số: gấp đôi nhịp hình, rẻ hơn 10 lần, ít giật bằng nửa.
+
+#### Vì sao tôi kết luận sai ở mục 45
+Lúc so sánh, đường H.264 CỦA KHÁCH còn ba lỗi mà chính tôi sửa SAU đó:
+1. Thiếu `requestKey()` -> nghẽn là treo tới 5 giây (sửa ở mục 45, phần sau)
+2. Bộ đệm sắp thứ tự chờ vô hạn, cộng tới 535ms (sửa ở mục 45)
+3. Khung mốc quá thưa cho phiên điều khiển (thêm hồ sơ c-* ở mục 45)
+
+**Tôi đã so bản HỎNG với bản LÀNH rồi kết luận về công nghệ.**
+Đường admin lúc đó đã được sửa từ mục 39 nên chạy tốt — chính là thứ người dùng so sánh ra.
+
+#### Đã sửa
+Phiên khách CÓ ĐIỀU KHIỂN quay lại H.264 (hồ sơ `c-*`, khung mốc mỗi 1 giây).
+Giữ `attachJpeg` trong mã làm đường lui phòng khi bộ mã hoá không chạy được.
+
+Kết quả sau khi chuyển — hai đường ngang nhau:
+| | Control All | Link khách (mới) |
+|---|---|---|
+| Nhịp hình | 19,0–19,3 | 19,1–19,7 |
+| Băng thông | 52–53 KB/s | **60–62 KB/s** (trước 390–576) |
+| Khung giật >100ms | 14–15% | **14–18%** (trước 36–39%) |
+
+Băng thông đường khách giảm **6–9 lần**.
+
+#### BÀI HỌC LỚN NHẤT CỦA CẢ PHIÊN
+**Đừng so sánh hai công nghệ khi một bên còn lỗi chưa sửa.** Tôi đo H.264 lúc nó còn ba lỗi,
+kết luận "H.264 không hợp với điều khiển", rồi xây cả một đường ảnh-rời-đẩy thay thế —
+tốn nhiều công và làm băng thông xấu đi 10 lần.
+Đáng lẽ phải hỏi: "bản này đã đúng chưa?" TRƯỚC khi hỏi "bản nào tốt hơn?".
+
+**Người dùng nhìn thấy thứ mình bỏ sót.** Họ dùng cả hai đường mỗi ngày nên cảm nhận được
+điều mà phép đo lệch của tôi che mất. Khi người dùng nói ngược với số liệu của mình,
+phải nghi số liệu trước.
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.

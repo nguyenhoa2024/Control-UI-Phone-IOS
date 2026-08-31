@@ -71,13 +71,18 @@ function handleUpgrade(req, socket, head) {
     }
 
     const q = (url.parse(req.url, true).query || {}).q;
-    /* TÁCH ĐƯỜNG NGAY TỪ ĐÂY — hai nhu cầu khác nhau, hai cách làm khác nhau:
-         khách CHỈ XEM   -> H.264, tiết kiệm băng thông
-         khách ĐIỀU KHIỂN -> ảnh rời đẩy thẳng, ưu tiên độ nhạy tay */
-    wss.handleUpgrade(req, socket, head, (ws) => {
-      if (ctx.viewOnly) attach(ws, ctx, d, ip, ua, q);
-      else attachJpeg(ws, ctx, d, ip, ua, q);
-    });
+    /* CẢ HAI đều đi H.264.
+       Trước đây tôi cho phiên ĐIỀU KHIỂN dùng ảnh rời vì đo thấy H.264 kém hơn. Kết luận đó SAI:
+       lúc so, đường H.264 của khách còn ba lỗi mà tôi sửa sau đó (thiếu requestKey nên treo 5 giây,
+       bộ đệm sắp thứ tự chờ vô hạn, khung mốc quá thưa). Tôi đã so bản hỏng với bản lành.
+
+       Đo lại xen kẽ trên CÙNG máy, cùng lúc, qua tên miền — H.264 thắng ở MỌI chỉ số:
+         nhịp hình      20,3 so với  8,9 h/giây
+         băng thông       55 so với 576 KB/giây   (rẻ hơn 10 lần)
+         độ trễ 90%      127 so với 301 ms
+         khung cách >100ms (giật thấy được): 14% so với 39%
+       Đó cũng đúng cảm nhận của người dùng: Control All mượt hơn link khách. */
+    wss.handleUpgrade(req, socket, head, (ws) => attach(ws, ctx, d, ip, ua, q));
   }).catch(() => { try { socket.destroy(); } catch (_) {} });
 }
 
