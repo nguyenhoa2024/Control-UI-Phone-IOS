@@ -1264,6 +1264,58 @@ Xác minh: máy chỉ-xem mở kênh H.264 (95 gói); máy cho-điều-khiển c
 - Thêm cơ chế bảo vệ ở một đường thì phải rà xem đường song song có cần không.
   `requestKey()` thêm cho admin ở mục 39, đường khách thiếu suốt 6 mục mới lộ ra.
 
+### 46. Link khách ĐIỀU KHIỂN: server tự đẩy ảnh thay vì trình duyệt tự hỏi
+
+**Yêu cầu:** "Phải tách riêng Link điều khiển qua khách với control All riêng" ·
+"Giờ xử lý lại phần điều khiển qua link khách mượt hơn nữa, tối ưu nhất"
+
+#### Vì sao vẫn lag dù đã quay về ảnh rời (mục 45)
+Ảnh rời NHANH trên LAN (74ms) nhưng qua tên miền thì mỗi tấm phải đi TRỌN một vòng hỏi–đáp:
+| Mức | Hình/giây | Băng thông | Độ trễ mỗi tấm |
+|---|---|---|---|
+| Mượt | 10,0 | 283 KB/s | **546ms** |
+| Cân bằng | 7,3 | 508 KB/s | **632ms** |
+| Nét | 5,1 | 969 KB/s | 539ms |
+
+#### Cách xử lý: SERVER TỰ ĐẨY (`attachJpeg` trong view-stream.js)
+Bỏ hẳn chặng hỏi — ảnh chỉ đi MỘT CHIỀU, server gửi ngay khi có. Kèm:
+- **Bỏ khung không đổi** (so mã băm) -> màn tĩnh tốn 0 byte
+- **Tự chỉnh độ nét** theo CẢ nhịp hình LẪN băng thông đang ngốn (thang 5 mức)
+- **Điều tiết theo hàng đợi socket**, nghẽn thì bỏ tấm cũ vì tấm sau tươi hơn
+
+#### Kết quả đo xen kẽ, qua tên miền, mức Cân bằng
+| | Cũ (trình duyệt tự hỏi) | Mới (server tự đẩy) |
+|---|---|---|
+| Lượt 1 | 9,0 h/giây · trễ **461ms** | **17,8 h/giây · cách nhau 27ms** |
+| Lượt 2 | 10,9 h/giây · trễ **366ms** | **16,5 h/giây · cách nhau 24ms** |
+| Băng thông | 631–765 KB/s | 494–607 KB/s (ÍT hơn) |
+
+**Gần gấp đôi số hình, độ trễ giảm ~15 lần, mà lại tốn ít băng thông hơn.**
+
+#### Ba đường giờ đã tách hẳn
+| Đường | Cách truyền | Vì sao |
+|---|---|---|
+| Khách CHỈ XEM | H.264 (`attach`) | xem lâu -> tiết kiệm băng thông 5–20 lần |
+| Khách ĐIỀU KHIỂN | ảnh rời ĐẨY (`attachJpeg`) | bấm là thấy -> ưu tiên độ nhạy |
+| Control All (admin) | `ctl-stream.js` riêng | không đụng gì tới hai đường trên |
+
+Trình duyệt mở MỘT kênh duy nhất; SERVER quyết định gửi loại nào (1,2 = H.264 · 3 = ảnh rời).
+Client chỉ việc vẽ thứ nhận được -> sửa một đường không ảnh hưởng đường kia.
+
+#### LỖI TỰ GÂY, tự sửa
+1. **Thiếu hàm `sleep`** trong view-stream.js -> vòng lặp ném lỗi ngay lần đầu,
+   chỉ gửi được 1 khung (0,1 hình/giây). Không có lỗi hiện ra vì `.catch` nuốt mất.
+2. **Ngưỡng hàng đợi 64KB nhỏ hơn một tấm ảnh 60KB** -> phanh liên tục, kẹt ở 12–13 hình/giây.
+   Nới lên 220KB (đủ 3–4 tấm bay cùng lúc) -> lên 17–20.
+3. **Mức khách chọn bị khoá cứng** (`manual = true` ngay từ đầu) -> mạng yếu không tự hạ được.
+   Đổi thành: mức chọn chỉ là ĐIỂM KHỞI ĐẦU, chỉ khoá khi khách BẤM NÚT.
+
+#### BÀI HỌC
+- **Hỏi–đáp từng khung là thứ giết độ trễ qua đường xa.** Cùng một dữ liệu, đổi từ
+  "trình duyệt hỏi" sang "server đẩy" giảm độ trễ 15 lần mà không tốn thêm gì.
+- Ngưỡng điều tiết phải đặt theo CỠ DỮ LIỆU THẬT. Đặt 64KB cho tấm ảnh 60KB nghĩa là
+  phanh gần như thường trực — mà nhìn mã thì không thấy gì sai.
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.

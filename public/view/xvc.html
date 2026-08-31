@@ -192,6 +192,7 @@
   function perfNow(){ return (window.performance && performance.now) ? performance.now() : Date.now(); }
   var seq=0, drawn=0, inflight=0, lastOk=0, errStreak=0, checking=false, kicked=false;
   var useH264=false;                                        // true khi luồng H.264 đã chạy -> ngừng kéo ảnh rời
+  var usePush=false;                                        // true khi server đang ĐẨY ảnh xuống -> khỏi tự hỏi nữa
 
   // Bị ĐÁ RA (đổi mật khẩu/hết phiên) -> KHÔNG treo, chuyển về trang nhập mật khẩu.
   function goLogin(){
@@ -224,7 +225,7 @@
     inflight++;
   }
   function pump(){
-    if(stopped || useH264) return;              // đang có luồng H.264 -> khỏi kéo ảnh rời song song
+    if(stopped || useH264 || usePush) return;   // đã có kênh đẩy -> khỏi tự hỏi song song
     var q = QMODES[qmode] || QMODES.balanced;
     while(inflight < (q.n||2)) fetchFrame();
   }
@@ -271,6 +272,19 @@
       }
       var u8 = new Uint8Array(ev.data); if(!u8.length) return;
       var t = u8[0], body = u8.subarray(1);
+      if(t === 3){                                          // ảnh JPEG server ĐẨY xuống (phiên điều khiển)
+        /* Luôn vẽ tấm MỚI NHẤT vừa về, bỏ tấm cũ đến trễ -> tay bấm thấy nhạy.
+           Không qua bộ giải mã video nên không có độ trễ mã hoá, không phụ thuộc khung mốc. */
+        try{
+          var u3 = URL.createObjectURL(new Blob([body], {type:'image/jpeg'}));
+          var i3 = new Image();
+          i3.onload = function(){ if(!stopped) draw(i3); try{URL.revokeObjectURL(u3);}catch(e){} lastOk = perfNow();
+            if(!usePush){ usePush = true; } };
+          i3.onerror = function(){ try{URL.revokeObjectURL(u3);}catch(e){} };
+          i3.src = u3;
+        }catch(e){}
+        return;
+      }
       if(t === 0){                                          // ảnh tĩnh: thấy hình NGAY khi vừa vào
         try{
           createImageBitmap(new Blob([body], {type:'image/jpeg'}))
@@ -292,7 +306,7 @@
     fsWs.onclose = function(){
       fsWs = null; if(dec){ try{dec.close();}catch(e){} dec=null; } needKey = true;
       if(stopped || kicked) return;
-      useH264 = false;
+      useH264 = false; usePush = false;
       pump();                                               // rơi về ảnh rời ngay, không để khách mất hình
       fsRetry++;
       if(fsRetry <= 6) setTimeout(h264Start, Math.min(800*fsRetry, 5000));
@@ -308,12 +322,12 @@
                  cộng lại ~150–250ms; ảnh rời chỉ ~86ms và luôn vẽ tấm MỚI NHẤT vừa về.
                  Đo thật cho thấy điều khiển qua H.264 kém mượt hẳn — đúng như người dùng phản ánh.
                  Băng thông giờ đã dư (4,17 MB/giây) nên đổi băng thông lấy độ nhạy là xứng đáng. */
-  if (VIEW_ONLY) {
-    h264Start();
-    pump();                     // chạy song song lúc đầu; H.264 lên là tự dừng
-  } else {
-    pump();                     // phiên ĐIỀU KHIỂN: dùng ảnh rời cho nhạy tay
-  }
+  /* CẢ HAI loại phiên đều mở MỘT kênh; SERVER quyết định gửi gì qua kênh đó:
+       khách CHỈ XEM   -> gửi H.264 (loại 1,2), tiết kiệm băng thông 5–20 lần
+       khách ĐIỀU KHIỂN -> gửi ảnh rời (loại 3), ưu tiên độ nhạy tay
+     Trình duyệt chỉ việc vẽ thứ nhận được. Kênh hỏng -> tự quay về cách tự hỏi ảnh. */
+  h264Start();
+  pump();                       // chạy lúc đầu cho có hình ngay; kênh đẩy lên là tự dừng
 
   // ==== ĐIỀU KHIỂN qua WebSocket "RC" (chỉ khi được phép) ====
   var ws=null, wsReady=false, heartIv=null, reconnectT=null, unloading=false;

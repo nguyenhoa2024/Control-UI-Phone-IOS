@@ -30,12 +30,16 @@ const url = require('url');
 const config = require('../config/config');
 const sessions = require('./session-store');
 const h264 = require('./h264');
+const crypto = require('crypto');
+const xvc2 = require('./xvc-proxy');
 const { ctxFromReq } = require('./xvc-proxy');
 
 const BACKLOG_MAX = 96 * 1024;    // hàng đợi socket vượt ngần này -> coi như khách không theo kịp
 const TOUCH_MS = 5000;            // nhịp báo "khách này còn đang xem" (giữ đúng bộ đếm cũ)
 
 const wss = new WebSocketServer({ noServer: true });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Có phục vụ được không (thiếu ffmpeg thì trang khách tự quay về cách cũ). */
 function available() { return h264.available(); }
@@ -67,7 +71,13 @@ function handleUpgrade(req, socket, head) {
     }
 
     const q = (url.parse(req.url, true).query || {}).q;
-    wss.handleUpgrade(req, socket, head, (ws) => attach(ws, ctx, d, ip, ua, q));
+    /* TÁCH ĐƯỜNG NGAY TỪ ĐÂY — hai nhu cầu khác nhau, hai cách làm khác nhau:
+         khách CHỈ XEM   -> H.264, tiết kiệm băng thông
+         khách ĐIỀU KHIỂN -> ảnh rời đẩy thẳng, ưu tiên độ nhạy tay */
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      if (ctx.viewOnly) attach(ws, ctx, d, ip, ua, q);
+      else attachJpeg(ws, ctx, d, ip, ua, q);
+    });
   }).catch(() => { try { socket.destroy(); } catch (_) {} });
 }
 
@@ -75,6 +85,100 @@ function handleUpgrade(req, socket, head) {
 // phien chi xem dung ho so thua (v-*) cho tiet kiem bang thong.
 const QMAP_VIEW = { muot: 'v-muot', can: 'v-can', net: 'v-net' };
 const QMAP_CTL  = { muot: 'c-muot', can: 'c-can', net: 'c-net' };
+
+/* ===== ĐƯỜNG ĐIỀU KHIỂN CHO KHÁCH — ẢNH RỜI ĐẨY QUA WEBSOCKET =====
+   Vì sao KHÔNG dùng H.264 ở đây: mã hoá video cộng thêm 100–150ms (lấy theo nhịp -> xếp thứ tự
+   -> mã hoá -> chờ khung mốc). Với người đang bấm thì đó là hỏng.
+   Vì sao KHÔNG để trình duyệt tự hỏi từng ảnh như trước: mỗi tấm phải đi TRỌN một vòng
+   hỏi–đáp qua đường hầm. Đo thật qua tên miền: 546–632ms độ trễ, chỉ 7–10 hình/giây.
+   Ở đây server tự ĐẨY ảnh xuống ngay khi có -> bỏ hẳn chặng hỏi, ảnh chỉ đi MỘT CHIỀU.
+   Kèm: bỏ khung không đổi (màn tĩnh = 0 byte) và tự chỉnh độ nét theo tốc độ thật đo được. */
+const JQ = [
+  { c: '0.30', z: '0.40' },   // 0 — mạng yếu
+  { c: '0.38', z: '0.52' },   // 1
+  { c: '0.48', z: '0.65' },   // 2 — mặc định
+  { c: '0.62', z: '0.80' },   // 3
+  { c: '0.80', z: '1.00' },   // 4 — mạng khoẻ
+];
+const JMAP = { muot: 1, can: 2, net: 4 };
+/* Ngưỡng hàng đợi phải LỚN HƠN vài tấm ảnh, nếu không thì một tấm 60KB đã gần chạm ngưỡng
+   64KB -> phanh liên tục, kẹt ở 12–13 hình/giây (đã đo). Để 3–4 tấm bay cùng lúc là đủ
+   lấp đường truyền mà vẫn không dồn ứ quá lâu. */
+const J_BACKLOG = 220 * 1024;
+const J_FPS_LOW = 12, J_FPS_HIGH = 20;
+const J_ADAPT = 1500;
+
+function attachJpeg(ws, ctx, d, ip, ua, qual) {
+  /* Mức khách chọn chỉ là ĐIỂM KHỞI ĐẦU — vẫn cho tự chỉnh theo mạng thật.
+     Chỉ khi khách BẤM NÚT đổi mức thì mới khoá lại theo ý họ (manual).
+     Không làm vậy thì mạng yếu sẽ kẹt ở mức nặng rồi giật, mà không tự hạ được. */
+  let lvl = JMAP[qual] != null ? JMAP[qual] : 2;
+  let manual = false;
+  let alive = true, lastHash = '', lanes = 0;
+  let sentN = 0, sentBy = 0, adaptAt = Date.now();
+
+  const beat = setInterval(() => {
+    if (alive) { try { sessions.touchSnapshotViewer({ sid: ctx.sid, deviceId: d.id, ip, ua }); } catch (_) {} }
+  }, TOUCH_MS);
+  try { sessions.touchSnapshotViewer({ sid: ctx.sid, deviceId: d.id, ip, ua }); } catch (_) {}
+
+  const sq = () => ({ ext: 'jpg', compress: JQ[lvl].c, zoom: JQ[lvl].z });
+
+  function grab(ms) {
+    return new Promise((resolve) => {
+      let done = false;
+      const t = setTimeout(() => { if (!done) { done = true; resolve(null); } }, ms);
+      xvc2.adminSnapshot(d, sq()).then((o) => {
+        if (done) return; done = true; clearTimeout(t);
+        resolve(o && o.buf && o.buf.length && (o.status || 200) < 400 ? o.buf : null);
+      }, () => { if (!done) { done = true; clearTimeout(t); resolve(null); } });
+    });
+  }
+
+  function adapt() {
+    const now = Date.now(), dt = (now - adaptAt) / 1000;
+    if (dt < J_ADAPT / 1000) return;
+    const fps = sentN / dt;
+    if (!manual && sentN >= 6) {
+      const kb = sentBy / 1024 / dt;
+      // Hạ khi giật HOẶC khi ngốn quá nhiều đường truyền (đường lên còn phải chia cho người khác)
+      if ((fps < J_FPS_LOW || kb > 700) && lvl > 0) { lvl--; lastHash = ''; try { ws.send(JSON.stringify({ lvl })); } catch (_) {} }
+      else if (fps > J_FPS_HIGH && kb < 450 && lvl < JQ.length - 1) { lvl++; lastHash = ''; try { ws.send(JSON.stringify({ lvl })); } catch (_) {} }
+    }
+    sentN = 0; sentBy = 0; adaptAt = now;
+  }
+
+  (async function loop() {
+    while (alive && ws.readyState === ws.OPEN) {
+      adapt();
+      if (ws.bufferedAmount > J_BACKLOG || lanes >= 4) { await sleep(8); continue; }
+      lanes++;
+      grab(1500).then((b) => {
+        lanes--;
+        if (!alive || !b) return;
+        const h = crypto.createHash('md5').update(b).digest('hex').slice(0, 8);
+        if (h === lastHash) return;                 // màn không đổi -> 0 byte
+        lastHash = h;
+        if (ws.bufferedAmount > J_BACKLOG) return;  // vừa nghẽn -> bỏ tấm này, tấm sau tươi hơn
+        const head = Buffer.allocUnsafe(1); head.writeUInt8(3, 0);   // loại 3 = ảnh JPEG
+        try { ws.send(Buffer.concat([head, b]), { binary: true }); sentN++; sentBy += b.length; } catch (_) {}
+      }).catch(() => { lanes--; });
+      await sleep(15);
+    }
+  })();
+
+  const close = () => {
+    if (!alive) return;
+    alive = false; clearInterval(beat);
+    try { sessions.dropSnapshotViewer(ctx.sid); } catch (_) {}
+    try { ws.close(); } catch (_) {}
+  };
+  ws.on('close', close); ws.on('error', close);
+  ws.on('message', (m) => {
+    try { const j = JSON.parse(String(m).slice(0, 200));
+      if (j && j.q && JMAP[j.q] != null) { lvl = JMAP[j.q]; manual = true; lastHash = ''; } } catch (_) {}
+  });
+}
 
 function attach(ws, ctx, d, ip, ua, qual) {
   const QMAP = ctx.viewOnly ? QMAP_VIEW : QMAP_CTL;
