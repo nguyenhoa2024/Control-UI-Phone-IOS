@@ -28,11 +28,11 @@ const xvc = require('./xvc-proxy');
    shot-cache lấy hụt 1 lần là nghỉ 5 GIÂY mới thử lại — hợp cho lưới (đỡ chờ máy chết),
    nhưng với video thì 5 giây đó là 125 khung mất trắng, hình đứng hẳn.
    Ở đây hụt thì bỏ qua đúng khung đó rồi đi tiếp. */
-function grab(d, ms) {
+function grab(d, ms, src) {
   return new Promise((resolve) => {
     let done = false;
     const t = setTimeout(() => { if (!done) { done = true; resolve(null); } }, ms);
-    xvc.adminSnapshot(d, SRC).then((out) => {
+    xvc.adminSnapshot(d, src).then((out) => {
       if (done) return;
       done = true; clearTimeout(t);
       const ok = out && out.buf && out.buf.length && (out.status || 200) < 400;
@@ -52,9 +52,17 @@ const FPS = 25;                    // nhịp lấy ảnh từ phone (LAN đo đ�
    một chút rồi nét lại ngay khi màn hình lặng. Đúng thứ cần cho đường truyền hẹp.
    ~430 kbps = ~54 KB/s mỗi khách -> đường lên 220 KB/s nuôi được khoảng 4 khách xem CÙNG LÚC
    lúc ai cũng đang thao tác, và nhiều hơn nữa khi phần lớn chỉ ngồi xem. */
-const CRF = 28;                                    // độ nét thường ngày (PSNR ~48 dB)
-const VMAXRATE = '560k', VBUFSIZE = '900k';        // TRẦN không được vượt = ~70 KB/s mỗi khách
-const VBITRATE = VMAXRATE;
+/* HAI ĐƯỜNG XEM TÁCH RIÊNG, mỗi đường một bộ thiết lập — chỉnh đường này không đụng đường kia.
+     ctl  = cửa sổ điều khiển của admin: ưu tiên ĐỘ TRỄ THẤP, nét vừa phải
+     view = khách xem qua link: cho khách tự chọn 3 mức
+   Mỗi (máy + mức) là một bộ mã hoá riêng; nhiều khách cùng máy CÙNG mức thì vẫn dùng chung. */
+const PROFILES = {
+  ctl:      { zoom: '0.55', crf: 28, maxrate: '560k', bufsize: '900k' },
+  'v-muot': { zoom: '0.45', crf: 30, maxrate: '360k', bufsize: '600k' },   // nhẹ nhất, mạng yếu
+  'v-can':  { zoom: '0.55', crf: 28, maxrate: '560k', bufsize: '900k' },   // mặc định
+  'v-net':  { zoom: '0.75', crf: 24, maxrate: '1100k', bufsize: '1800k' }, // nét, cần mạng khá
+};
+const DEFAULT_PROFILE = 'ctl';
 /* KHUNG MỐC PHẢI THẬT THƯA. Đo trên màn hình iOS thật (ảnh nguồn 80 KB):
      khung mốc   ~119 KB   (to ngang cả tấm ảnh — chuyện bình thường của H.264)
      khung thường  ~0,6 KB
@@ -63,7 +71,7 @@ const VBITRATE = VMAXRATE;
    Khách mới vào không phải chờ 10 giây: xem addClient — có người vào là phát ngay khung mốc. */
 const GOP = 125;                   // khung mốc mỗi 5 giây
 const IDLE_OFF = 15000;            // hết người xem 15s -> tắt hẳn
-const SRC = { ext: 'jpg', compress: '0.5', zoom: '0.45' };
+const SRC_BASE = { ext: 'jpg', compress: '0.5' };   // do phan giai lay theo tung ho so
 
 const encoders = new Map();        // deviceId -> Encoder
 /* TRẦN SỐ BỘ MÃ HOÁ CHẠY CÙNG LÚC.
@@ -111,8 +119,11 @@ function isKey(unit) {
 }
 
 class Encoder {
-  constructor(device) {
+  constructor(device, profKey) {
     this.d = device;
+    this.profKey = profKey;
+    this.prof = PROFILES[profKey] || PROFILES[DEFAULT_PROFILE];
+    this.src = Object.assign({}, SRC_BASE, { zoom: this.prof.zoom });
     this.clients = new Set();      // mỗi phần tử: { onUnit, onPoster }
     this.proc = null;
     this.tail = Buffer.alloc(0);
@@ -140,7 +151,7 @@ class Encoder {
       '-pix_fmt', 'yuv420p', '-g', String(GOP),
       // CRF + TRẦN: màn tĩnh thì CRF quyết định nên rất rẻ; lúc chuyển động mạnh thì
       // trần chặn lại, tự giảm nét chút xíu thay vì phình băng thông (đo: 212 -> dưới 70 KB/s).
-      '-crf', String(CRF), '-maxrate', VMAXRATE, '-bufsize', VBUFSIZE,
+      '-crf', String(this.prof.crf), '-maxrate', this.prof.maxrate, '-bufsize', this.prof.bufsize,
       // Cố định profile để trình duyệt biết trước cách giải mã (chuỗi codec avc1.42E01F).
       // Baseline: không CABAC, không khung B — mọi trình duyệt có WebCodecs đều đọc được.
       '-profile:v', 'baseline', '-level:v', '3.1',
@@ -236,7 +247,7 @@ class Encoder {
         const my = issue++;
         lanes++;
         const myGen = gen;
-        grab(this.d, 1200)
+        grab(this.d, 1200, this.src)
           .then((b) => { lanes--; if (b) this.miss = 0; else this.miss++; if (myGen !== gen) return; pend.set(my, b || null); flush(); })
           .catch(() => { lanes--; this.miss++; if (myGen !== gen) return; pend.set(my, null); flush(); });
       }
@@ -265,7 +276,7 @@ class Encoder {
     // Cho thấy hình NGAY bằng 1 ảnh tĩnh, khỏi ngồi nhìn màn trống tới khi có khung mốc.
     if (!c.onPoster) return;
     if (this.lastJpeg) { try { c.onPoster(this.lastJpeg); } catch (_) {} return; }
-    grab(this.d, 1500).then((b) => {
+    grab(this.d, 1500, this.src).then((b) => {
       if (!b) return;
       this.lastJpeg = b;
       if (this.clients.has(c)) { try { c.onPoster(b); } catch (_) {} }
@@ -287,29 +298,31 @@ class Encoder {
   stop() {
     this.stopped = true;
     if (this.proc) { try { this.proc.stdin.end(); } catch (_) {} try { this.proc.kill('SIGKILL'); } catch (_) {} this.proc = null; }
-    encoders.delete(this.d.id);
+    encoders.delete(this.d.id + ':' + this.profKey);
   }
 }
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
 /** Lấy (hoặc tạo) bộ mã hoá dùng chung của một máy. */
-function forDevice(device) {
+function forDevice(device, profKey) {
   if (!FFMPEG) return null;
-  let e = encoders.get(device.id);
+  profKey = PROFILES[profKey] ? profKey : DEFAULT_PROFILE;
+  const key = device.id + ':' + profKey;
+  let e = encoders.get(key);
   if (!e || e.stopped) {
     // Đếm số bộ ĐANG phục vụ; vượt trần thì trả null -> gọi bên ngoài tự lui về ảnh rời
     let live = 0;
     for (const x of encoders.values()) if (!x.stopped && x.clients.size) live++;
     if (live >= MAX_ENCODERS) return null;
-    e = new Encoder(device); encoders.set(device.id, e);
+    e = new Encoder(device, profKey); encoders.set(key, e);
   }
   else e.d = device;
   return e;
 }
 
 function stats() {
-  return [...encoders.values()].map((e) => ({ id: e.d.id, viewers: e.clients.size, on: !!e.proc }));
+  return [...encoders.values()].map((e) => ({ id: e.d.id, profile: e.profKey, viewers: e.clients.size, on: !!e.proc }));
 }
 
 /* ===== DỌN TIẾN TRÌNH CON =====
@@ -348,4 +361,4 @@ function sweepOrphans() {
 }
 setTimeout(sweepOrphans, 3000).unref();     // để server lên hẳn rồi mới quét
 
-module.exports = { forDevice, available, stats, FPS, CRF, VMAXRATE };
+module.exports = { forDevice, available, stats, FPS, PROFILES, DEFAULT_PROFILE };

@@ -74,7 +74,7 @@ function attachCtl(socket) {
     let d = null;
     try { d = await models.resolveDevice(id); } catch (_) {}
     if (!d || !d.enabled) return false;
-    const e = h264.forDevice(d);
+    const e = h264.forDevice(d, 'ctl');   // duong ADMIN — tach rieng khoi duong khach
     if (!e) return false;
     vDetach();
     vEnc = e;

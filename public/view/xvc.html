@@ -153,7 +153,10 @@
   try { qmode = localStorage.getItem('xvc_q') || 'balanced'; } catch(e){}
   function applyQ(){ document.querySelectorAll('#qsel button').forEach(function(b){ b.classList.toggle('active', b.dataset.q===qmode); }); }
   document.querySelectorAll('#qsel button').forEach(function(b){
-    b.addEventListener('click', function(){ qmode=b.dataset.q; try{localStorage.setItem('xvc_q',qmode);}catch(e){} applyQ(); });
+    b.addEventListener('click', function(){
+      qmode=b.dataset.q; try{localStorage.setItem('xvc_q',qmode);}catch(e){} applyQ();
+      if(useH264){ sendQ(); }          // dang xem H.264 -> doi bo ma hoa ngay
+    });
   });
   applyQ();
 
@@ -233,6 +236,14 @@
      (mắt thường không phân biệt được). Nhờ vậy hơn 10 khách xem cùng lúc vẫn mượt.
      Trình duyệt không có WebCodecs -> tự quay về cách cũ, không ai bị mất hình. */
   var fsWs=null, dec=null, needKey=true, vts=0, fsRetry=0;
+  var QKEY = { smooth:'muot', balanced:'can', hd:'net' };   // ten nut -> ten ho so ben server
+  /* Khách bấm đổi mức khi đang xem -> báo server chuyển bộ mã hoá.
+     Mỗi mức là một bộ mã hoá riêng (nét khác nhau, trần băng thông khác nhau),
+     tách hẳn khỏi cửa sổ điều khiển của admin. */
+  function sendQ(){
+    if(!fsWs || fsWs.readyState !== 1) return false;
+    try{ fsWs.send(JSON.stringify({ q: QKEY[qmode] || 'can' })); needKey = true; return true; }catch(e){ return false; }
+  }
   function decoderNew(){
     try{
       dec = new VideoDecoder({
@@ -248,11 +259,16 @@
     if(stopped || kicked) return;
     if(typeof VideoDecoder === 'undefined') return;        // trình duyệt cũ -> giữ ảnh rời
     var sch = location.protocol==='https:' ? 'wss' : 'ws';
-    try{ fsWs = new WebSocket(sch+'://'+location.host+BASE+'-fs'); }catch(e){ return; }
+    // Gửi kèm mức nét khách đang chọn -> server dùng đúng bộ mã hoá cho mức đó
+    try{ fsWs = new WebSocket(sch+'://'+location.host+BASE+'-fs?q='+encodeURIComponent(QKEY[qmode]||'can')); }catch(e){ return; }
     fsWs.binaryType = 'arraybuffer';
     fsWs.onopen = function(){ fsRetry = 0; };
     fsWs.onmessage = function(ev){
       if(stopped) return;
+      if(typeof ev.data === 'string'){        // server bao lai muc dang dung
+        try{ var j=JSON.parse(ev.data); if(j && j.q){ for(var k in QKEY){ if(QKEY[k]===j.q){ qmode=k; applyQ(); break; } } } }catch(e){}
+        return;
+      }
       var u8 = new Uint8Array(ev.data); if(!u8.length) return;
       var t = u8[0], body = u8.subarray(1);
       if(t === 0){                                          // ảnh tĩnh: thấy hình NGAY khi vừa vào
@@ -266,7 +282,7 @@
       if(!dec && !decoderNew()) return;
       var key = (t === 1);
       if(needKey){ if(!key) return; needKey = false; }       // chưa có khung mốc thì khung thường vô nghĩa
-      if(!useH264){ useH264 = true; try{ var qs=document.getElementById('qsel'); if(qs) qs.style.display='none'; }catch(e){} }
+      if(!useH264){ useH264 = true; }   // GIỮ nút chọn mức nét: khách vẫn tự đổi được
       lastOk = perfNow();
       try{
         dec.decode(new EncodedVideoChunk({ type: key?'key':'delta', timestamp: (vts += 40000), data: body }));

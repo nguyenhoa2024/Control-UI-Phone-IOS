@@ -56,15 +56,28 @@ function handleUpgrade(req, socket, head) {
     const d = ctx.device;
     const ip = req.headers['cf-connecting-ip'] || (req.socket && req.socket.remoteAddress) || null;
     const ua = (req.headers['user-agent'] || '').slice(0, 250);
-    // Giữ nguyên luật cũ: admin không chiếm chỗ, khách thì tôn trọng max_viewers
-    if (!ctx.admin && d.max_viewers > 0 && sessions.count(d.id) >= d.max_viewers) { try { socket.destroy(); } catch (_) {} return; }
+    /* KÊNH HÌNH KHÔNG PHẢI MỘT NGƯỜI XEM RIÊNG — nó là CÙNG phiên với kênh điều khiển.
+       Mọi máy đang đặt max_viewers=1, nên nếu đếm riêng thì hai kênh của CÙNG MỘT khách
+       tranh nhau đúng một suất: kênh nào nối sau bị đá ra. Tuỳ thời điểm mà mất hình
+       hoặc mất điều khiển — đúng kiểu "lúc được lúc không" (đã dính).
+       Phiên đã được tính rồi thì cho vào thẳng; chỉ chặn khi đây là phiên MỚI và đã đầy chỗ. */
+    const daTinh = sessions.hasSid && sessions.hasSid(ctx.sid);
+    if (!ctx.admin && !daTinh && d.max_viewers > 0 && sessions.count(d.id) >= d.max_viewers) {
+      try { socket.destroy(); } catch (_) {} return;
+    }
 
-    wss.handleUpgrade(req, socket, head, (ws) => attach(ws, ctx, d, ip, ua));
+    const q = (url.parse(req.url, true).query || {}).q;
+    wss.handleUpgrade(req, socket, head, (ws) => attach(ws, ctx, d, ip, ua, q));
   }).catch(() => { try { socket.destroy(); } catch (_) {} });
 }
 
-function attach(ws, ctx, d, ip, ua) {
-  const enc = h264.forDevice(d);
+const QMAP = { muot: 'v-muot', can: 'v-can', net: 'v-net' };
+
+function attach(ws, ctx, d, ip, ua, qual) {
+  /* Duong KHACH tach hoan toan khoi duong admin: ho so rieng, tran bang thong rieng.
+     Khach doi muc net -> doi sang bo ma hoa khac, khong dung chung voi cua so admin. */
+  let profKey = QMAP[qual] || 'v-can';
+  let enc = h264.forDevice(d, profKey);
   if (!enc) { try { ws.close(); } catch (_) {} return; }
 
   let stalled = false;            // đang chờ khung mốc để phát lại sau khi nghẽn
@@ -97,6 +110,20 @@ function attach(ws, ctx, d, ip, ua) {
 
   enc.addClient(client);
 
+  /* KHÁCH ĐỔI MỨC NÉT khi đang xem -> chuyển sang bộ mã hoá khác.
+     Gỡ khỏi bộ cũ trước rồi gắn vào bộ mới, để bộ cũ hết người xem thì tự tắt. */
+  function switchProfile(q) {
+    const next = QMAP[q];
+    if (!next || next === profKey || !alive) return;
+    const e2 = h264.forDevice(d, next);
+    if (!e2) return;                      // chạm trần bộ mã hoá -> giữ nguyên mức cũ
+    try { enc.removeClient(client); } catch (_) {}
+    profKey = next; enc = e2; stalled = false;
+    client.ready = false;
+    enc.addClient(client);
+    try { ws.send(JSON.stringify({ q: q })); } catch (_) {}   // báo lại để nút hiện đúng
+  }
+
   const close = () => {
     if (!alive) return;
     alive = false;
@@ -107,7 +134,12 @@ function attach(ws, ctx, d, ip, ua) {
   };
   ws.on('close', close);
   ws.on('error', close);
-  ws.on('message', () => {});     // khách không cần gửi gì; chạm vẫn đi kênh RC như cũ
+  ws.on('message', (m) => {          // chạm vẫn đi kênh RC; kênh này chỉ nhận lệnh đổi mức nét
+    try {
+      const j = JSON.parse(String(m).slice(0, 200));
+      if (j && j.q) switchProfile(String(j.q));
+    } catch (_) {}
+  });
 }
 
 module.exports = { handleUpgrade, available };

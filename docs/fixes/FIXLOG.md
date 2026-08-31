@@ -1151,6 +1151,64 @@ Việc xác nhận cuối cùng phải làm trên iPhone thật của người d
   dùng khi trang lỡ bị phóng to. Luôn chừa một vùng còn nhận được cử chỉ chụm.
 - Tính tay bố cục flex rất dễ sai. Phải đo trên nhiều cỡ màn thật trước khi kết luận.
 
+### 44. Tách đường khách khỏi đường admin + sửa tranh chấp suất xem
+
+**Báo lỗi:** "click 2 lần đã hết, nhưng không có nút nét, và điều khiển qua link
+không thấy hoạt động tốt nữa" · "Tách riêng điều khiển qua link và control all để dễ tối ưu"
+
+#### LỖI 1 — Hai kênh của CÙNG một khách tranh nhau suất xem (do tôi gây ra)
+Mọi máy đều đặt `max_viewers = 1`. Khách mở link thì trình duyệt mở **hai** kênh:
+- kênh ĐIỀU KHIỂN (RC WebSocket, có sẵn từ trước)
+- kênh HÌNH (`xscreen-fs`, tôi thêm ở mục 38)
+
+Kênh hình của tôi tự đếm mình là một người xem riêng -> hai kênh của **cùng một người**
+tranh đúng một suất:
+- kênh hình nối trước -> kênh điều khiển vào được (nó gọi `dropSnapshotViewer` trước khi đếm)
+- kênh điều khiển nối trước -> **kênh hình bị đá ra** -> mất hình
+
+Tuỳ thời điểm mà hỏng cái này hoặc cái kia — đúng kiểu "lúc được lúc không".
+
+**Sửa:** thêm `sessions.hasSid(sid)`; phiên đã được tính rồi thì kênh hình vào thẳng,
+chỉ chặn khi đây là phiên MỚI và đã hết chỗ.
+
+#### LỖI 2 — Mất nút "Nét" (cũng do tôi)
+Ở mục 38 tôi cho ẩn hẳn khối chọn chất lượng khi H.264 chạy, vì nghĩ server tự quyết hết.
+Nhưng khách vẫn cần tự chọn. **Đã bỏ dòng ẩn đó.**
+
+#### TÁCH HAI ĐƯỜNG (theo yêu cầu)
+Trước đây cả hai đường dùng CHUNG một bộ mã hoá với thiết lập cố định -> chỉnh cho khách
+thì ảnh hưởng admin và ngược lại. Nay mỗi (máy + mức nét) là một bộ mã hoá riêng:
+
+| Hồ sơ | Dùng cho | Thu nhỏ | CRF | Trần băng thông |
+|---|---|---|---|---|
+| `ctl` | Cửa sổ điều khiển admin | 0,55 | 28 | 560k |
+| `v-muot` | Khách — mức Mượt | 0,45 | 30 | 360k |
+| `v-can` | Khách — mức Cân bằng (mặc định) | 0,55 | 28 | 560k |
+| `v-net` | Khách — mức Nét | 0,75 | 24 | 1100k |
+
+Nhiều khách cùng máy CÙNG mức thì vẫn dùng chung một tiến trình ffmpeg (không phí).
+Khách đổi mức khi đang xem -> server chuyển sang bộ mã hoá khác, bộ cũ hết người thì tự tắt.
+
+#### Kiểm chứng (phiên thử tạm, đã xoá sau khi đo)
+Chạy đúng thứ tự từng gây lỗi — kênh điều khiển nối TRƯỚC, kênh hình nối SAU:
+```
+1) khoi dong dich vu man hinh: HTTP 200
+2) kenh DIEU KHIEN: KET NOI OK
+3) kenh HINH (noi sau): KET NOI OK — 183 goi, 320 KB = 36 KB/giay
+4) gui lenh cham qua kenh dieu khien: GUI DUOC
+=> CA HAI KENH CUNG CHAY
+```
+Đổi sang mức Nét khi đang xem: nhận thêm 128 gói -> chuyển bộ mã hoá OK.
+Nút trên điện thoại: 3 nút Mượt/CB/Nét đều hiện và bấm được, không lỗi.
+
+#### BÀI HỌC
+- **Thêm một kênh cho cùng một phiên thì ĐỪNG đếm nó như một người xem mới.**
+  Với `max_viewers=1` thì lỗi này biểu hiện ngẫu nhiên theo thứ tự kết nối — rất khó lần ra.
+- Khi tự động hoá một lựa chọn (ở đây là chất lượng), **đừng gỡ luôn quyền chọn tay của người dùng.**
+- Test thiếu bước sẽ cho kết luận sai: lần đầu tôi đo ra "kênh điều khiển HỎNG", nhưng thật ra
+  do test bỏ qua bước `POST /daemon_spawn` mà trang khách vẫn làm — cổng 46968 trên phone
+  chỉ mở SAU khi khởi động dịch vụ màn hình.
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.

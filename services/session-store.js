@@ -186,6 +186,11 @@ function kickDeviceByIp(deviceId, ip) {
 }
 
 /** Gỡ viewer-snapshot của 1 sid (gọi khi sid đó mở kênh WS điều khiển -> chuyển sang WS quản lý). */
+/** Phiên này ĐÃ được tính là một người xem chưa?
+ *  Cần cho việc: một khách mở HAI kênh (hình + điều khiển) thì chỉ được tính LÀ MỘT,
+ *  nếu không hai kênh của cùng người sẽ tranh nhau suất max_viewers. */
+function hasSid(sid) { return !!sid && bySid.has(sid); }
+
 function dropSnapshotViewer(sid) {
   if (!snapSids.has(sid)) return;
   const t = snapSids.get(sid); if (t) clearTimeout(t);
@@ -197,5 +202,5 @@ function dropSnapshotViewer(sid) {
 module.exports = {
   register, unregister, count, totalViewers, snapshot,
   kickDevice, kickSession, isValid,
-  touchSnapshotViewer, dropSnapshotViewer, kickDeviceByIp,
+  touchSnapshotViewer, dropSnapshotViewer, kickDeviceByIp, hasSid,
 };
