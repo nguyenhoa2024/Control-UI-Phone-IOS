@@ -41,27 +41,34 @@
   /* MÀN HÌNH HẸP: thanh nút cũ cần ~566px trong khi điện thoại chỉ có 390px,
      nên nhóm nút bên phải bị đẩy văng ra ngoài mép (mất nút Thoát, Toàn màn hình).
      Thu gọn: tên ngắn lại, ẩn nhãn chế độ, nút nhỏ hơn, khe hẹp hơn. */
+  /* ĐIỆN THOẠI: nút phải đủ to để bấm TRÚNG. Bản cũ để nút chọn mức chỉ 24x23px —
+     nhỏ hơn nhiều so với mức ~44px mà Apple khuyến nghị, bấm rất hay trượt.
+     Nay thanh cao hơn một chút và mọi nút tối thiểu 36px chiều cao. */
   @media (max-width: 560px){
-    :root{--bar:44px}
-    #bar{padding-left:calc(8px + var(--sal));padding-right:calc(8px + var(--sar));font-size:12px}
-    #bar .name{max-width:22vw}
+    :root{--bar:52px}
+    #bar{padding-left:calc(6px + var(--sal));padding-right:calc(6px + var(--sar));font-size:12px}
+    #bar .name{max-width:20vw}
     #bar .badge{display:none}
-    #bar .l{gap:6px}
-    #bar .r{gap:6px}
-    button.ic{width:34px;height:34px;font-size:15px}
-    button.ic svg{width:15px;height:15px}
-    .qsel{gap:2px}
-    .qsel button{padding:5px 7px;font-size:11px}
+    #bar .l{gap:5px}
+    #bar .r{gap:5px}
+    button.ic{width:38px;height:38px;font-size:16px;border-radius:10px}
+    button.ic svg{width:16px;height:16px}
+    .qsel{gap:3px}
+    .qsel button{padding:0 9px;height:38px;font-size:12px;border-radius:9px}
   }
   @media (max-width: 400px){
-    #bar .name{max-width:14vw}
-    .qsel button{padding:5px 4px;font-size:10px}
-    button.ic{width:31px;height:31px}
+    #bar{padding-left:calc(4px + var(--sal));padding-right:calc(4px + var(--sar))}
+    #bar .name{max-width:16vw}
+    #bar .l{gap:4px}
     #bar .r{gap:4px}
+    button.ic{width:36px;height:36px}
+    .qsel button{padding:0 7px;height:36px;font-size:11px}
   }
   #stage{position:fixed;inset:var(--top) 0 0 0;background:#000;touch-action:none;display:flex;align-items:center;justify-content:center;overflow:hidden}
-  /* Canvas mang đúng cỡ khung hình; CSS co cho vừa màn mà giữ tỷ lệ (GPU làm, miễn phí). */
-  #cv{max-width:100%;max-height:100%;width:auto;height:auto;display:block;margin:auto;touch-action:none;cursor:crosshair}
+  /* Canvas mang đúng cỡ khung hình (vẽ 1:1); kích thước HIỂN THỊ do JS tính khi cỡ khung
+     hoặc cỡ cửa sổ đổi — xem capNhatCoAnh(). Không dùng object-fit vì khi đó khung của phần tử
+     KHÁC vùng ảnh thật, làm toạ độ chạm lệch. */
+  #cv{display:block;margin:auto;touch-action:none;cursor:crosshair}
   #ov{position:fixed;inset:var(--top) 0 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;z-index:5;background:rgba(0,0,0,.6);pointer-events:none}
   #ov.hide{display:none}
   .spin{width:34px;height:34px;border:3px solid rgba(255,255,255,.2);border-top-color:#22d3ee;border-radius:50%;animation:sp 1s linear infinite}
@@ -179,7 +186,26 @@
        kém mượt hơn Control All dù server gửi y hệt nhau.
        Nay: đặt canvas ĐÚNG BẰNG cỡ khung rồi vẽ thẳng vào góc; phần phóng to cho vừa màn hình
        để CSS/GPU làm (miễn phí). Chỉ tính lại KHI cỡ khung đổi, không phải mỗi khung. */
-    var dimKey = '';
+    var dimKey = '', oKey = '';
+    /* Tính cỡ HIỂN THỊ cho vừa khung nhìn, GIỮ ĐÚNG TỶ LỆ.
+       Trên PC màn rộng, bản cũ để ảnh nguyên cỡ gốc (413x734) nên chỉ chiếm 23% màn hình —
+       phí cả màn lớn. Nay phóng cho lấp đầy chiều cao, chặn lại nếu tràn ngang.
+       Chỉ chạy khi cỡ khung hoặc cỡ cửa sổ ĐỔI, không phải mỗi khung. */
+    function capNhatCoAnh(){
+      if(!imgW || !imgH) return;
+      var st = document.getElementById('stage');
+      var r = st.getBoundingClientRect();
+      var k = imgW + 'x' + imgH + '@' + Math.round(r.width) + 'x' + Math.round(r.height);
+      if(k === oKey) return;
+      oKey = k;
+      var ty = imgW / imgH;
+      var w = r.height * ty, h = r.height;
+      if(w > r.width){ w = r.width; h = r.width / ty; }
+      cv.style.width = Math.floor(w) + 'px';
+      cv.style.height = Math.floor(h) + 'px';
+    }
+    window.addEventListener('resize', capNhatCoAnh);
+    window.addEventListener('orientationchange', function(){ setTimeout(capNhatCoAnh, 120); });
     function draw(img){
       var iw = img.naturalWidth || img.displayWidth || img.codedWidth || img.width;
       var ih = img.naturalHeight || img.displayHeight || img.codedHeight || img.height;
@@ -189,7 +215,7 @@
       if(k !== dimKey){                       // chỉ chạy khi cỡ khung THAY ĐỔI
         dimKey = k;
         cv.width = iw; cv.height = ih;        // canvas = đúng cỡ khung -> vẽ 1:1
-        cv.style.aspectRatio = iw + '/' + ih; // CSS tự co cho vừa, giữ đúng tỷ lệ
+        oKey = ''; capNhatCoAnh();            // cỡ khung đổi -> tính lại cỡ hiển thị
       }
       ctx.drawImage(img, 0, 0);               // không co giãn, không xoá nền
       if(!firstFrame){ firstFrame=true; ov.classList.add('hide'); dotEl.className='dot on'; }
@@ -265,10 +291,28 @@
   }
   function h264Start(){
     if(stopped || kicked) return;
-    if(typeof VideoDecoder === 'undefined') return;        // trình duyệt cũ -> giữ ảnh rời
+    /* LUÔN mở kênh đẩy, kể cả khi KHÔNG giải mã được H.264.
+       Bản cũ: không có WebCodecs thì thoát luôn -> rơi về cách TỰ HỎI TỪNG ẢNH,
+       độ trễ 546–632ms qua tên miền. iOS Safari chỉ có WebCodecs từ iOS 17, nên máy cũ
+       hơn là dính đường chậm mà không ai biết — trong khi Chrome trên máy tính luôn nhanh.
+       Nay báo cho server biết khả năng của mình; server gửi H.264 nếu giải mã được,
+       không thì gửi ảnh rời ĐẨY XUỐNG — vẫn nhanh hơn tự hỏi rất nhiều. */
     var sch = location.protocol==='https:' ? 'wss' : 'ws';
     // Gửi kèm mức nét khách đang chọn -> server dùng đúng bộ mã hoá cho mức đó
-    try{ fsWs = new WebSocket(sch+'://'+location.host+BASE+'-fs?q='+encodeURIComponent(QKEY[qmode]||'can')); }catch(e){ return; }
+    var coH264 = (typeof VideoDecoder !== 'undefined');
+    /* Cho người dùng BIẾT máy mình đang chạy đường nào — chấm trạng thái đổi màu và có chú thích.
+       Trình duyệt không giải mã được H.264 thì phải chạy đường ảnh rời: đo thật chỉ được
+       8,8 hình/giây với 32-41% khung giật, so với 19-21 hình/giây và 17% của H.264.
+       Biết được điều này thì mới biết nên cập nhật trình duyệt (iOS 17 trở lên mới có WebCodecs). */
+    try{
+      var d0 = document.getElementById('dot');
+      if(d0) d0.title = coH264
+        ? 'Đang dùng video H.264 — nhẹ và mượt nhất'
+        : 'Trình duyệt không giải mã được H.264 nên đang dùng ảnh rời (nặng hơn, kém mượt hơn). Cập nhật lên iOS 17+ hoặc Chrome mới để mượt hơn.';
+      var m0 = document.getElementById('mode');
+      if(m0 && !coH264){ m0.textContent += ' · ảnh rời'; m0.title = d0 ? d0.title : ''; }
+    }catch(e){}
+    try{ fsWs = new WebSocket(sch+'://'+location.host+BASE+'-fs?q='+encodeURIComponent(QKEY[qmode]||'can')+'&h264='+(coH264?'1':'0')); }catch(e){ return; }
     fsWs.binaryType = 'arraybuffer';
     fsWs.onopen = function(){ fsRetry = 0; };
     fsWs.onmessage = function(ev){

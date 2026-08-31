@@ -70,7 +70,11 @@ function handleUpgrade(req, socket, head) {
       try { socket.destroy(); } catch (_) {} return;
     }
 
-    const q = (url.parse(req.url, true).query || {}).q;
+    const truyVan = url.parse(req.url, true).query || {};
+    const q = truyVan.q;
+    /* Trình duyệt tự báo có giải mã được H.264 không (?h264=1/0).
+       Không báo gì -> coi như CÓ, để bản trang cũ đang chạy dở vẫn hoạt động như trước. */
+    const coH264 = truyVan.h264 !== '0';
     /* CẢ HAI đều đi H.264.
        Trước đây tôi cho phiên ĐIỀU KHIỂN dùng ảnh rời vì đo thấy H.264 kém hơn. Kết luận đó SAI:
        lúc so, đường H.264 của khách còn ba lỗi mà tôi sửa sau đó (thiếu requestKey nên treo 5 giây,
@@ -82,7 +86,13 @@ function handleUpgrade(req, socket, head) {
          độ trễ 90%      127 so với 301 ms
          khung cách >100ms (giật thấy được): 14% so với 39%
        Đó cũng đúng cảm nhận của người dùng: Control All mượt hơn link khách. */
-    wss.handleUpgrade(req, socket, head, (ws) => attach(ws, ctx, d, ip, ua, q));
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      // Giải mã được H.264 -> gửi video (nhẹ hơn 10 lần).
+      // Không giải mã được -> gửi ảnh rời ĐẨY XUỐNG: nặng hơn nhưng vẫn nhanh hơn hẳn
+      // so với để trình duyệt tự hỏi từng tấm (546ms so với ~30ms mỗi khung).
+      if (coH264 && h264.available()) attach(ws, ctx, d, ip, ua, q);
+      else attachJpeg(ws, ctx, d, ip, ua, q);
+    });
   }).catch(() => { try { socket.destroy(); } catch (_) {} });
 }
 
@@ -219,7 +229,11 @@ function attachJpeg(ws, ctx, d, ip, ua, qual) {
            6 làn: 51,0 hình/giây · độ trễ 90% = 240ms
          Nhiều làn hơn thì một tấm chậm KHÔNG còn chặn các tấm khác — vừa nhanh gấp đôi
          vừa giảm nửa độ trễ đuôi, tức bớt hẳn những cú khựng thấy được. */
-      if (inBytes >= winBytes || ws.bufferedAmount > J_BACKLOG || lanes >= 6) { await sleep(8); continue; }
+      /* BA LÀN cho đường ảnh rời, không phải sáu.
+         Ảnh rời nặng gấp 20 lần khung H.264 (63 KB so với 3 KB), nên mở nhiều làn chỉ làm
+         ảnh về lộn xộn rồi bị bỏ vì "đến muộn" — phí công lấy. Đo thật: 6 làn chỉ cho
+         5,9 hình/giây vì quá nửa số tấm lấy về bị vứt. Ba làn giữ được nhiều tấm hơn. */
+      if (inBytes >= winBytes || ws.bufferedAmount > J_BACKLOG || lanes >= 3) { await sleep(8); continue; }
       lanes++;
       const batDau = Date.now();          // thời điểm BẮT ĐẦU lấy tấm này
       grab(1500).then((b) => {
@@ -228,8 +242,11 @@ function attachJpeg(ws, ctx, d, ip, ua, qual) {
         /* BỎ TẤM ĐẾN MUỘN. Lấy 6 làn song song thì tấm có thể về không theo thứ tự:
            một tấm chụp SỚM hơn lại về SAU tấm đã gửi. Gửi nó đi là màn hình GIẬT LÙI
            về quá khứ rồi nhảy tới — nhìn rất khó chịu, mà lại tốn băng thông vô ích. */
-        if (batDau < moiNhat) return;
-        moiNhat = batDau;
+        /* Chỉ bỏ tấm CŨ HẲN. Bản trước bỏ mọi tấm chụp trước tấm đã gửi, dù chỉ sớm vài chục
+           mili-giây — vứt quá nửa số tấm lấy về. Chênh dưới một nhịp lấy ảnh thì mắt không
+           thấy khác, giữ lại còn hơn để màn hình trống. */
+        if (batDau < moiNhat - 120) return;
+        if (batDau > moiNhat) moiNhat = batDau;
         const h = crypto.createHash('md5').update(b).digest('hex').slice(0, 8);
         if (h === lastHash) { changeStreak = 0; return; }   // màn đứng -> 0 byte, và trả lại độ nét
         lastHash = h;

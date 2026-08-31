@@ -1611,6 +1611,40 @@ Kiểm chứng: `touch xvc.html` -> server nạp lại ngay, không cần khởi
 - Trước khi kết luận "đã sửa xong", hãy kiểm tra thứ SERVER ĐANG PHỤC VỤ, không phải
   thứ trong file nguồn.
 
+### 54. Link khách lag: trình duyệt không có WebCodecs bị rơi vào đường chậm
+
+**Báo lỗi:** "điều khiển qua LINK khách đang lỗi quá rồi" — trong khi mọi phép đo của tôi đều tốt.
+
+#### Vì sao đo thì tốt mà dùng thì lag
+Tôi đo bằng Chrome ngầm — **luôn có WebCodecs** nên luôn chạy đường H.264 nhanh.
+Người dùng dùng iPhone; **iOS Safari chỉ có WebCodecs từ iOS 17**. Máy cũ hơn thì
+`h264Start()` thoát ngay ở dòng đầu, KHÔNG mở kênh đẩy, rơi về cách TỰ HỎI TỪNG ẢNH
+(546–632ms mỗi tấm). Suốt nhiều mục tôi đo một đường còn họ dùng một đường khác.
+
+#### Đã sửa
+1. **Trang khách LUÔN mở kênh đẩy**, kèm báo khả năng: `?h264=1` hoặc `?h264=0`.
+2. **Server chọn theo khả năng**: giải mã được -> gửi H.264; không -> gửi ảnh rời ĐẨY XUỐNG
+   (vẫn nhanh hơn hẳn so với để trình duyệt tự hỏi).
+3. **Cải thiện đường ảnh rời**: 6 làn -> 3 làn (ảnh rời nặng gấp 20 lần khung H.264, mở nhiều
+   làn chỉ làm ảnh về lộn xộn rồi bị vứt); chỉ bỏ tấm cũ hơn 120ms thay vì bỏ mọi tấm đến sau.
+4. **Chỉ báo trên giao diện**: chấm trạng thái có chú thích cho biết đang chạy đường nào.
+
+| Đường | Trước | Sau |
+|---|---|---|
+| Có WebCodecs (H.264) | 19,5 h/giây · 61 KB/s · giật 14% | giữ nguyên (19,4–20,9 · giật 17–18%) |
+| Không có (ảnh rời) | **5,9 h/giây · giật 59%** | **8,8–9,1 h/giây · giật 32–41%** |
+
+Đường dự phòng vẫn kém hơn nhiều — ảnh rời nặng gấp 20 lần, không thể bằng được.
+
+#### BÀI HỌC LỚN
+**Đo trên môi trường của mình không thay cho môi trường người dùng.** Tôi dùng Chrome ngầm
+suốt cả phiên; nó có WebCodecs nên mọi phép đo đều đẹp, trong khi người dùng có thể đang
+ở nhánh mã hoàn toàn khác. Khi người dùng liên tục báo lỗi mà số liệu vẫn tốt,
+phải hỏi: **họ có đang chạy CÙNG một nhánh mã với mình không?**
+
+Cũng vì vậy mà thêm chỉ báo trên giao diện: để lần sau người dùng nói được ngay
+"máy tôi đang chạy đường nào", thay vì hai bên đoán nhau.
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.
