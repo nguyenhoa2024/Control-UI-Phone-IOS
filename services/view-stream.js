@@ -117,6 +117,11 @@ const JQ = [
 const J_MOTION_DROP = 0.42;   // đang động -> nhân mức nén với hệ số này
 const J_MOTION_MIN = '0.30';  // nhưng không xuống dưới mức này
 const J_MOTION_ON = 3;        // đổi liên tiếp bấy nhiêu tấm thì coi là đang động
+/* KHÔNG đặt trần nhịp hình bằng cách vứt tấm đã lấy xong.
+   Đã thử: chặn ở 30 hình/giây bằng cách bỏ tấm gửi quá dày -> tụt xuống 9–11 hình/giây,
+   vì vứt một tấm là phí công lấy nó, mà tấm kế tiếp phải đợi thêm ~80ms nữa mới có.
+   Băng thông đã được cửa sổ-theo-byte ghìm rồi: mạng đông thì độ trễ tăng, cửa sổ tự thu,
+   nhịp tự giảm. Để cơ chế đó lo, đừng chặn cứng. */
 const JMAP = { muot: 1, can: 3, net: 5 };
 const J_DROP_MAX = 2;         // chỉ được lùi tối đa 2 bậc so với mức khách chọn
 /* Ngưỡng hàng đợi phải LỚN HƠN vài tấm ảnh, nếu không thì một tấm 60KB đã gần chạm ngưỡng
@@ -159,6 +164,7 @@ function attachJpeg(ws, ctx, d, ip, ua, qual) {
   }, TOUCH_MS);
   try { sessions.touchSnapshotViewer({ sid: ctx.sid, deviceId: d.id, ip, ua }); } catch (_) {}
 
+  let moiNhat = 0;                      // thời điểm chụp của tấm MỚI NHẤT đã gửi
   let changeStreak = 0;                 // số tấm ĐỔI liên tiếp -> nhận biết đang động
   const sq = () => {
     const q = JQ[lvl];
@@ -203,11 +209,22 @@ function attachJpeg(ws, ctx, d, ip, ua, qual) {
       adapt();
       // Khách im lặng quá lâu (treo/mất mạng) -> dọn sổ, khỏi kẹt vĩnh viễn
       if (inflight > 0 && Date.now() - ackAt > J_STALL) { inflight = 0; inBytes = 0; sentTs.clear(); }
-      if (inBytes >= winBytes || ws.bufferedAmount > J_BACKLOG || lanes >= 4) { await sleep(8); continue; }
+      /* SÁU LÀN, không phải bốn. Đo trên phone thật:
+           4 làn: 24,7 hình/giây · độ trễ 90% = 475ms
+           6 làn: 51,0 hình/giây · độ trễ 90% = 240ms
+         Nhiều làn hơn thì một tấm chậm KHÔNG còn chặn các tấm khác — vừa nhanh gấp đôi
+         vừa giảm nửa độ trễ đuôi, tức bớt hẳn những cú khựng thấy được. */
+      if (inBytes >= winBytes || ws.bufferedAmount > J_BACKLOG || lanes >= 6) { await sleep(8); continue; }
       lanes++;
+      const batDau = Date.now();          // thời điểm BẮT ĐẦU lấy tấm này
       grab(1500).then((b) => {
         lanes--;
         if (!alive || !b) return;
+        /* BỎ TẤM ĐẾN MUỘN. Lấy 6 làn song song thì tấm có thể về không theo thứ tự:
+           một tấm chụp SỚM hơn lại về SAU tấm đã gửi. Gửi nó đi là màn hình GIẬT LÙI
+           về quá khứ rồi nhảy tới — nhìn rất khó chịu, mà lại tốn băng thông vô ích. */
+        if (batDau < moiNhat) return;
+        moiNhat = batDau;
         const h = crypto.createHash('md5').update(b).digest('hex').slice(0, 8);
         if (h === lastHash) { changeStreak = 0; return; }   // màn đứng -> 0 byte, và trả lại độ nét
         lastHash = h;
@@ -231,7 +248,7 @@ function attachJpeg(ws, ctx, d, ip, ua, qual) {
           }
         } catch (_) {}
       }).catch(() => { lanes--; });
-      await sleep(15);
+      await sleep(10);
     }
   })();
 

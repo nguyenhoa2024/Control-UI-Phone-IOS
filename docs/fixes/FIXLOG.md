@@ -1470,6 +1470,54 @@ Nét giảm 24–50% mà vẫn nét đầy đủ mỗi khi màn hình dừng.
   vậy mà vẫn lặp lại y hệt ở đường khách. Nhật ký chỉ có giá trị nếu được đọc trước khi làm.
 - Khi đổi kiểu dữ liệu của một biến (số -> đối tượng), phải rà MỌI chỗ dùng nó.
 
+### 51. Làm mượt thêm: 6 làn lấy ảnh + bỏ tấm đến muộn
+
+**Yêu cầu:** "có cách nào tối ưu điều khiển mượt hơn nữa không"
+
+#### Đã loại trừ: phone KHÔNG tự đẩy hình được
+Đọc lại `bin/web-screen.lua` (18.746 byte): toàn bộ mã chỉ xử lý `mode = 'heart'` —
+không có một dòng nào chụp hay gửi màn hình. Endpoint thay thế `/api/screen/snapshot`
+còn CHẬM HƠN (412ms so với 177ms). Nên phải tối ưu trong khuôn khổ `/snapshot`.
+
+#### Tối ưu 1: sáu làn thay vì bốn
+| Số làn | Hình/giây | Độ trễ 90% |
+|---|---|---|
+| 4 | 24,7 | 475ms |
+| **6** | **51,0** | **240ms** |
+| 8 | 59,1 | 236ms |
+
+Nhiều làn thì một tấm chậm KHÔNG còn chặn các tấm khác — vừa nhanh gấp đôi vừa giảm
+NỬA độ trễ đuôi, tức bớt hẳn những cú khựng thấy được. Chọn 6 (bậc 8 gần như không hơn).
+
+#### Tối ưu 2: bỏ tấm đến muộn hơn tấm đã gửi
+Lấy song song thì tấm có thể về không theo thứ tự: một tấm chụp SỚM hơn lại về SAU tấm
+đã gửi. Trước đây vẫn gửi nó đi -> màn hình **giật lùi về quá khứ rồi nhảy tới**,
+nhìn khó chịu mà lại tốn băng thông vô ích. Nay ghi nhớ thời điểm chụp của tấm mới nhất
+đã gửi và bỏ mọi tấm cũ hơn.
+
+#### Kết quả (qua tên miền, đang vuốt)
+| Mức | Trước | Sau |
+|---|---|---|
+| Mượt | 11,9–18,1 h/giây · 90% 132–226ms | **18,0–30,3 · 90% 95–131ms** |
+| Cân bằng | 13,8–17,9 · 90% 107–163ms | **16,9–31,2 · 90% 92–131ms** |
+| Nét | 10,1–16,4 · 90% 131–216ms | **8,2–33,2 · 90% 42–249ms** |
+
+Nhịp hình gần gấp đôi, độ trễ đuôi giảm khoảng một nửa. Biên độ dao động rộng là do
+chính đường hầm — cùng một bản mã, hai lần đo cách nhau vài phút chênh nhau 4 lần.
+
+#### THỬ NGHIỆM THẤT BẠI: trần nhịp hình
+Thấy mức Nét chạy tự do lên 33 hình/giây và ngốn 2600 KB/giây (62% đường lên cho một người),
+tôi chặn ở 30 hình/giây bằng cách BỎ tấm nào gửi quá dày. Kết quả ngược lại:
+**tụt xuống 9–11 hình/giây.** Vì vứt một tấm là phí công lấy nó, mà tấm kế tiếp phải đợi
+thêm ~80ms nữa mới có — nhịp thật rơi xuống DƯỚI cả mức trần. Đã gỡ bỏ.
+Băng thông cứ để cửa sổ-theo-byte lo: mạng đông thì độ trễ tăng, cửa sổ tự thu, nhịp tự giảm.
+
+#### BÀI HỌC
+- **Thêm làn song song vừa tăng thông lượng vừa GIẢM độ trễ đuôi**, vì tấm chậm không
+  còn chặn hàng. Đây là thứ hiếm khi đánh đổi.
+- **Đừng chặn cứng bằng cách vứt việc đã làm xong.** Muốn giới hạn nhịp thì phải giảm
+  ở khâu PHÁT LỆNH, không phải khâu gửi kết quả — vứt kết quả là phí hai lần.
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.
