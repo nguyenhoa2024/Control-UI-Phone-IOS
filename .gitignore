@@ -20,3 +20,8 @@ logs/
 .DS_Store
 Thumbs.db
 *.tmp.js
+
+# Nghien cuu Go
+research/go-bench/.gocache/
+research/go-bench/*.exe
+research/go-bench/out_*.json
