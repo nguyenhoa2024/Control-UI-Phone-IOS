@@ -23,7 +23,9 @@ const arg = (k, d) => {
 const MAY = +arg('may', 32), DUONG = arg('duong', 'khach'), MUC = arg('muc', 'can');
 const QUA = arg('qua', 'domain'), GIAY = +arg('giay', 12), VUOT = arg('vuot', '1') === '1';
 const TLS = QUA === 'domain';
-const HOST = TLS ? 'view.clonesnew.com' : '127.0.0.1';
+// Tên miền lấy từ APP_URL trong .env — không viết cứng, để máy khác dùng được ngay
+const CAUHINH = require(L.ROOT + '/config/config');
+const HOST = TLS ? new URL(CAUHINH.appUrl).hostname : '127.0.0.1';
 const PORT = TLS ? 443 : 8000;
 const GOC = (TLS ? 'https://' : 'http://') + HOST + (TLS ? '' : ':8000');
 

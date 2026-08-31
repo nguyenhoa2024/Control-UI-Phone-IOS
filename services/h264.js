@@ -5,7 +5,7 @@
  *
  * VÌ SAO: JPEG nén mỗi khung độc lập, khung nào cũng tốn đủ tiền. H.264 chỉ mã hoá
  * PHẦN KHÁC NHAU giữa hai khung liên tiếp — đúng cách scrcpy/AnyDesk/các dàn máy iOS làm.
- * Đo thật trên chính màn hình phone 192.168.2.227 (77 khung lúc đang vuốt):
+ * Đo thật trên chính màn hình phone 192.168.1.227 (77 khung lúc đang vuốt):
  *     JPEG   16,0 KB/khung  ->  ~200 KB/s ở 25 hình/giây
  *     H.264   0,76 KB/khung ->    18 KB/s ở 25 hình/giây   (NHỎ HƠN 21 LẦN, PSNR 64 dB)
  *     màn hình đứng yên: nhỏ hơn 35 lần

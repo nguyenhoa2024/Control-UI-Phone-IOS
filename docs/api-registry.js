@@ -161,7 +161,7 @@ const endpoints = [
     auth: 'admin',
     summary: { vi: 'Danh sách thiết bị', en: 'List devices' },
     description: { vi: 'Danh sách thiết bị (đã ẩn password/enc). Kèm số viewer đang xem.', en: 'All devices (secrets hidden), including current viewer counts.' },
-    responses: { 200: { example: { ok: true, devices: [{ id: 1, slug: 'iphone-01', name: 'iPhone 01', host: '192.168.88.100', port: 5900, status: 'online', viewers: 0, max_viewers: 1, view_only: true, enabled: true }] } } },
+    responses: { 200: { example: { ok: true, devices: [{ id: 1, slug: 'iphone-01', name: 'iPhone 01', host: '192.168.1.100', port: 5900, status: 'online', viewers: 0, max_viewers: 1, view_only: true, enabled: true }] } } },
     errors: [ERR[401]],
   }),
   ep({
@@ -179,7 +179,7 @@ const endpoints = [
     description: { vi: 'Thêm iPhone mới (View Control). Website Password lưu bcrypt + AES để hiển thị.', en: 'Add a new iPhone (View Control). Website password stored bcrypt + AES.' },
     headers: [H_JSON, H_CSRF],
     body: {
-      example: { name: 'iPhone 01', slug: 'iphone01', host: '192.168.88.100', http_port: 46952, ws_port: 46968, web_password: 'abc123', model: 'iPhone 8', ios_version: '14.8', max_viewers: 1, view_only: true, note: '' },
+      example: { name: 'iPhone 01', slug: 'iphone01', host: '192.168.1.100', http_port: 46952, ws_port: 46968, web_password: 'abc123', model: 'iPhone 8', ios_version: '14.8', max_viewers: 1, view_only: true, note: '' },
       fields: [
         { name: 'name', type: 'string', required: true, desc: { vi: 'Tên máy', en: 'Device name' } },
         { name: 'host', type: 'string', required: true, desc: { vi: 'IP nội bộ thiết bị (không lộ ra khách)', en: 'Internal device IP (never exposed to clients)' } },
@@ -325,7 +325,7 @@ const endpoints = [
         { name: 'unlock_home', type: 'boolean', required: false, desc: { vi: 'Chỉ khi ĐIỀU KHIỂN (viewphone=false): true = hiện nút Home cho khách bấm về màn hình chính; false = VẪN điều khiển được nhưng KHÔNG hiện nút Home; bỏ trống = mặc định cho', en: 'Only when controlling (viewphone=false): true = show Home button; false = control allowed but Home button hidden; omit = default allowed' } },
       ],
     },
-    responses: { 200: { example: { ok: true, id: 1, token: 'ddf97d92...', url: 'https://view.clonesnew.com/view/iphone01?t=ddf97d92...', url_auto: 'https://view.clonesnew.com/view/iphone01?k=<mã hóa>', expires_at: 1783795932721, password: 'H8kLm29QaP', viewphone: false, unlock_home: false } } },
+    responses: { 200: { example: { ok: true, id: 1, token: 'ddf97d92...', url: 'https://domain.com/view/iphone01?t=ddf97d92...', url_auto: 'https://domain.com/view/iphone01?k=<mã hóa>', expires_at: 1783795932721, password: 'H8kLm29QaP', viewphone: false, unlock_home: false } } },
     errors: [ERR[401], ERR[403], ERR[404]],
   }),
   ep({
@@ -334,7 +334,7 @@ const endpoints = [
     summary: { vi: 'Lấy link cơ bản', en: 'Get base link' },
     description: { vi: 'Trả link xem cơ bản (không token) cho một slug.', en: 'Return the base (token-less) view link for a slug.' },
     pathParams: [{ name: 'slug', example: 'iphone01', desc: { vi: 'Slug thiết bị', en: 'Device slug' } }],
-    responses: { 200: { example: { ok: true, url: 'https://view.clonesnew.com/view/iphone01' } } },
+    responses: { 200: { example: { ok: true, url: 'https://domain.com/view/iphone01' } } },
     errors: [ERR[401], ERR[404]],
   }),
 
@@ -453,7 +453,7 @@ const endpoints = [
     summary: { vi: 'Danh sách phiên', en: 'List sessions' },
     description: { vi: 'Danh sách phiên xem (mặc định chỉ phiên còn hiệu lực). Thêm ?all=1 để xem cả phiên đã thu hồi/hết hạn.', en: 'Viewer sessions (active by default). Use ?all=1 to include revoked/expired.' },
     query: [{ name: 'all', required: false, example: '', desc: { vi: '1 = hiển thị tất cả', en: '1 = include all' } }, { name: 'device_id', required: false, example: '', desc: { vi: 'Lọc theo thiết bị', en: 'Filter by device' } }],
-    responses: { 200: { example: { ok: true, sessions: [{ sid: '1543baf8...', device_id: 1, device_name: 'iPhone 01', created_at: 1783792333131, expires_at: 1783795933131, ip: '192.168.4.254', revoked: 0 }] } } },
+    responses: { 200: { example: { ok: true, sessions: [{ sid: '1543baf8...', device_id: 1, device_name: 'iPhone 01', created_at: 1783792333131, expires_at: 1783795933131, ip: '192.168.1.254', revoked: 0 }] } } },
     errors: [ERR[401]],
   }),
   ep({
@@ -488,7 +488,7 @@ const endpoints = [
       { name: 'event', required: false, example: '' },
       { name: 'device_id', required: false, example: '' },
     ],
-    responses: { 200: { example: { ok: true, logs: [{ id: 10, ts: 1783792333131, level: 'info', event: 'viewer_connect', device_id: 1, message: 'iPhone 01', ip: '192.168.4.254' }] } } },
+    responses: { 200: { example: { ok: true, logs: [{ id: 10, ts: 1783792333131, level: 'info', event: 'viewer_connect', device_id: 1, message: 'iPhone 01', ip: '192.168.1.254' }] } } },
     errors: [ERR[401]],
   }),
   ep({
@@ -734,7 +734,7 @@ const websocket = {
   screen: {
     title: { vi: 'WebSocket điều khiển màn hình (View Control)', en: 'Screen control WebSocket (View Control)' },
     address: '/xscreen-ws',
-    fullExample: 'wss://view.clonesnew.com/xscreen-ws',
+    fullExample: 'wss://domain.com/xscreen-ws',
     auth: {
       vi: 'Cookie view_token (HttpOnly) từ /api/view/{slug}/auth. Chỉ mở khi thiết bị ở chế độ điều khiển (view_only=false).',
       en: 'view_token cookie from /api/view/{slug}/auth. Only opens when device is in control mode (view_only=false).',

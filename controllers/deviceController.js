@@ -83,7 +83,7 @@ async function status(req, res) {
 async function insertDevice(b) {
   if (!b.host) b.host = b.name;   // Không nhập IP LAN -> dùng Tên máy làm host (khách hay đặt tên = IP)
   const now = Date.now();
-  // Slug tự sinh: "phone-" + octet cuối của IP (vd 192.168.2.234 -> phone-234). Có nhập slug thì dùng slug.
+  // Slug tự sinh: "phone-" + octet cuối của IP (vd 192.168.1.234 -> phone-234). Có nhập slug thì dùng slug.
   let slugBase = b.slug;
   if (!slugBase) {
     const lastOctet = String(b.host || '').split('.').pop().trim();
@@ -167,7 +167,7 @@ async function scan(req, res) {
   const b = req.body || {};
   const port = Number(b.httpPort) || 46952;
   const ips = parseIpRange(b.range);
-  if (!ips.length) return res.status(400).json({ ok: false, error: 'Dải IP không hợp lệ. Ví dụ: 192.168.2.1-254' });
+  if (!ips.length) return res.status(400).json({ ok: false, error: 'Dải IP không hợp lệ. Ví dụ: 192.168.1.1-254' });
   const existing = new Set((await db.all('SELECT host FROM devices')).map((r) => String(r.host)));
   const results = [];
   let idx = 0; const CONC = 64;

@@ -26,7 +26,7 @@ const models = require('../database/models');
 const shots = require('./shot-cache');
 const h264 = require('./h264');
 
-// Bậc thang chất lượng; cỡ khung đo thật trên 192.168.2.227 ghi ở cuối mỗi dòng
+// Bậc thang chất lượng; cỡ khung đo thật trên 192.168.1.227 ghi ở cuối mỗi dòng
 const LADDER = [
   { c: '0.22', z: '0.32' },   // 0  ~4 KB  — đường truyền rất xấu
   { c: '0.28', z: '0.42' },   // 1  ~6 KB

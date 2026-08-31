@@ -31,7 +31,7 @@ function http200(url) {
 (async () => {
   console.log('=== SUC KHOE ===');
   console.log('  admin LAN:    HTTP ' + await http200('http://127.0.0.1:8000/admin/'));
-  console.log('  admin domain: HTTP ' + await http200('https://view.clonesnew.com/admin/'));
+  console.log('  admin domain: HTTP ' + await http200(require(L.ROOT + '/config/config').appUrl + '/admin/'));
   ['./services/h264', './services/view-stream', './services/ctl-stream', './services/grid-stream',
    './services/xvc-proxy', './services/monitor'].forEach((m) => require(L.ROOT + '/' + m.slice(2)));
   console.log('  module server: OK');

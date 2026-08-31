@@ -7,7 +7,7 @@
  * Đường lên của server chỉ ~220 KB/s mà mỗi khách ngốn ~200 KB/s -> vừa đủ MỘT khách;
  * khách thứ hai vào là cả hai cùng đứng hình, vì không ai biết co lại.
  *
- * Ở đây đổi sang H.264 đẩy qua WebSocket. Đo thật trên phone 192.168.2.227:
+ * Ở đây đổi sang H.264 đẩy qua WebSocket. Đo thật trên phone 192.168.1.227:
  *     JPEG   16,0 KB/khung -> ~200 KB/s
  *     H.264   0,77 KB/khung ->  ~15 KB/s   (NHỎ HƠN 21 LẦN, PSNR 64 dB)
  * Sức chứa đi từ 1 khách lên khoảng 12 khách xem cùng lúc trên cùng đường truyền.

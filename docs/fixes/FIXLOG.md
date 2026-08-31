@@ -22,7 +22,7 @@ Ghi bằng `PUT /api/file?path=lua/scripts/<tên>` (cổng HTTP 46952) — route
 Xác minh bằng `GET /api/file/md5?path=…` so với md5 file gốc; không đụng clipboard, không đổi "file đang chọn" của máy.
 Máy đời cũ không có file API thì lùi về ghi qua Lua `/spawn`.
 
-**Đo thật (192.168.2.227).** Máy đang bận (`/spawn` trả code 3): gửi `main_2.lua` 105 KB → **success 248ms, via=file-api**, md5 khớp, script cũ **vẫn chạy**.
+**Đo thật (192.168.1.227).** Máy đang bận (`/spawn` trả code 3): gửi `main_2.lua` 105 KB → **success 248ms, via=file-api**, md5 khớp, script cũ **vẫn chạy**.
 Gửi 3 file × 3 máy = **9/9 lượt OK**, md5 khớp cả 3.
 
 **File.** `services/xtouch/xtouch-client.js`, `services/xtouch/xtouch-adapter.js`, `services/xtouch/command-registry.js`, `public/static/js/admin.js`, `public/static/js/synccontrol.js`
@@ -278,7 +278,7 @@ Ngoài ra mỗi thẻ đòi ~5 hình/giây bất kể có 3 hay 31 máy, và ả
 4. **Nhịp theo số máy** — 3 máy: 180ms · 10 máy: ~700ms · 31 máy: ~2.2s.
 5. **Toàn màn XTouch che kín lưới** -> lưới nền nghỉ 3s/lần.
 
-**Đo thật (qua tunnel view.clonesnew.com, 31 máy).**
+**Đo thật (qua tunnel domain.com, 31 máy).**
 
 | | Trước | Sau |
 |---|---|---|
@@ -412,7 +412,7 @@ Cùng một bản code: qua tunnel tự chọn `smooth` (⚡), trong LAN tự n�
 **Cách sửa.** Thêm `GET /api/system/lan` (chỉ trả IPv4 riêng tư) + thanh nhắc ở góc dưới khi vào qua Internet: bấm là chuyển sang địa chỉ nội bộ. Có nút "Không hiện nữa".
 Trang chạy HTTPS nên **không thể tự dò** địa chỉ http:// nội bộ (trình duyệt chặn nội dung hỗn hợp) — chỉ gợi ý được.
 
-**Đo thật.** Vào qua tunnel: thanh nhắc hiện, nút `Dùng 192.168.4.251` đúng địa chỉ, bấm ẩn thì nhớ. Vào bằng IP nội bộ: không hiện. 0 lỗi JS.
+**Đo thật.** Vào qua tunnel: thanh nhắc hiện, nút `Dùng 192.168.1.251` đúng địa chỉ, bấm ẩn thì nhớ. Vào bằng IP nội bộ: không hiện. 0 lỗi JS.
 
 **Điều khiển tự chọn mức theo đường mạng** (mục 19): qua tunnel 19,4 hình/s trễ 225ms · trong LAN 20,8 hình/s **trễ 73ms**.
 
@@ -758,7 +758,7 @@ KHÔNG dùng để kết luận cách mới hơn cách cũ. Phần chắc chắn
 **Yêu cầu:** "cho cả LAN và domain mượt nhất có thể", "các phone khác group thì không load để
 giảm băng thông, các phone nào đang điều khiển hoặc đang view thì mượt nhất có thể".
 
-#### Đo trần từng chặng trước khi sửa (máy 192.168.2.227)
+#### Đo trần từng chặng trước khi sửa (máy 192.168.1.227)
 | Chặng | Trần đo được |
 |---|---|
 | Phone -> server, 6 làn song song | **82 hình/giây** (nét 0.3) · 55,8 (nét 0.5) |
@@ -833,7 +833,7 @@ Toàn bộ phần điều tiết ở mục 37 chỉ nằm ở cửa sổ điều
 `public/view/xvc.html` vẫn chạy cách cũ: trình duyệt tự kéo 5 ảnh song song, chất lượng cố định.
 
 #### Ràng buộc gốc của phần cứng
-Đọc `bin/open-http-router.lua` trên máy 192.168.2.227: router CHỈ có `/api/screen/snapshot`
+Đọc `bin/open-http-router.lua` trên máy 192.168.1.227: router CHỈ có `/api/screen/snapshot`
 và `/snapshot` — trả JPEG. `web-screen.lua` (cổng 46968) trong 18.746 byte mã KHÔNG có
 h264/encode/video: nó chỉ chở chạm tay + nhịp tim. **XXTouch không cho luồng video.**
 Nên không thể làm như scrcpy (mã hoá bằng chip ngay trên máy) — phải mã hoá ở SERVER.
@@ -848,7 +848,7 @@ Nên không thể làm như scrcpy (mã hoá bằng chip ngay trên máy) — ph
 - Nghẽn thì KHÔNG bỏ khung tuỳ tiện (vỡ hình tới khung mốc sau) mà ngừng hẳn rồi chờ khung mốc.
 - Khách mới vào -> khởi động lại bộ mã hoá để có khung mốc NGAY (đo: chờ 6,5s -> còn 0,3s).
 
-#### Kết quả đo (máy 192.168.2.227, màn hình iOS thật)
+#### Kết quả đo (máy 192.168.1.227, màn hình iOS thật)
 | Kịch bản | Cách cũ (JPEG) | H.264 |
 |---|---|---|
 | Khách ngồi xem | ~200 KB/s | **13,3 KB/s** |
@@ -1662,7 +1662,7 @@ Cũng vì vậy mà thêm chỉ báo trên giao diện: để lần sau người
 
 - **`gps.fake` / `gps.clear` bị firmware gỡ** — Set/Clear Location không dùng được trên TouchSprite 1.3.8. Lệnh giờ báo lỗi đúng sự thật, nhưng chưa có đường thay thế.
 - **Trùng tên file Lua** — kho `lua/scripts` trên máy là **phẳng**, nên `AEON/main_2.lua` và `FB_REG/main_2.lua` ghi đè lên nhau. Áp dụng cho cả Chạy file lẫn Gửi file.
-- **Máy offline**: `192.168.2.228`, `192.168.2.238` (máy tắt / app chưa chạy, không phải lỗi server).
+- **Máy offline**: `192.168.1.228`, `192.168.1.238` (máy tắt / app chưa chạy, không phải lỗi server).
 - **Chưa test** vì sẽ đổi trạng thái máy hoặc rớt kết nối: wifi on/off, chế độ máy bay, bluetooth, restart, respring, xoá data app.
 - **`navigation.appSwitcher`, `power.lock`, `power.wake`** vẫn chạy qua Lua nên phụ thuộc slot script — đã có chờ + thử lại nhưng máy đang chạy script dài thì vẫn phải dừng script trước.
 

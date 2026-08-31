@@ -115,13 +115,13 @@ function buildPostman(baseUrl = '{{baseUrl}}', lang = 'vi') {
   }
   return {
     info: { name: registry.meta.title, schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' },
-    variable: [{ key: 'baseUrl', value: 'https://view.clonesnew.com' }],
+    variable: [{ key: 'baseUrl', value: 'https://domain.com' }],
     item: Object.values(folders),
   };
 }
 
 /** Insomnia v4 export */
-function buildInsomnia(baseUrl = 'https://view.clonesnew.com', lang = 'vi') {
+function buildInsomnia(baseUrl = 'https://domain.com', lang = 'vi') {
   const resources = [{ _id: 'wrk_root', _type: 'workspace', name: registry.meta.title }];
   const groupIds = {};
   policy.publicGroups().forEach((g, i) => {

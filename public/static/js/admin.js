@@ -54,7 +54,7 @@ function toast(msg, type = 'info') {
 const fmtBytes = (n) => { if (!n) return '0'; const u = ['B', 'KB', 'MB', 'GB']; let i = 0; while (n >= 1024 && i < 3) { n /= 1024; i++; } return n.toFixed(1) + u[i]; };
 const fmtTime = (ms) => new Date(ms).toLocaleString('vi-VN');
 const fmtDur = (s) => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return `${d}d ${h}h ${m}m`; };
-// IP -> số để sort đúng theo octet (192.168.2.9 < 192.168.2.10). Host không phải IP xếp cuối.
+// IP -> số để sort đúng theo octet (192.168.1.9 < 192.168.1.10). Host không phải IP xếp cuối.
 const ipNum = (h) => { const p = String(h || '').split('.'); return (p.length === 4 && p.every((o) => o !== '' && !isNaN(o))) ? p.reduce((a, o) => a * 256 + (+o), 0) : 1e12; };
 // Gán STT đếm theo IP LAN (tăng dần) — dùng cho render đầu + khi có thay đổi realtime.
 function applyDeviceOrder(devs) { [...devs].sort((a, b) => ipNum(a.host) - ipNum(b.host)).forEach((d, i) => { d.stt = i + 1; }); return devs; }
@@ -444,7 +444,7 @@ async function loadCustomers() { const r = await api('/customer/list'); state.cu
 async function renderDevices(c) {
   const [devs] = await Promise.all([loadDevices(), state.customers.length ? null : loadCustomers()]);
   const custName = (id) => { const x = state.customers.find((k) => k.id === id); return x ? x.name : '—'; };
-  // STT đếm theo IP LAN (192.168.2.238 -> .239 -> ...); không lộ id thật trong DB.
+  // STT đếm theo IP LAN (192.168.1.238 -> .239 -> ...); không lộ id thật trong DB.
   applyDeviceOrder(devs);
   c.innerHTML = '<div id="devTable"></div>';
   state.devTable = dataTable($('#devTable'), {
@@ -541,7 +541,7 @@ window.toggleScreenType = function () {};
 window.scanModal = function () {
   modal('Quét & thêm thiết bị (theo IP)', `
     <label class="form-label">IP / dải cần quét <span class="text-secondary">— mỗi mục 1 dòng</span></label>
-    <textarea id="sc_range" class="form-control mono" rows="3" spellcheck="false" placeholder="192.168.2.238 · 192.168.2.1-254 · 192.168.2.*"></textarea>
+    <textarea id="sc_range" class="form-control mono" rows="3" spellcheck="false" placeholder="192.168.1.238 · 192.168.1.1-254 · 192.168.1.*"></textarea>
     <div class="sc-quick">
       <span class="text-secondary small">Chọn nhanh lớp mạng:</span>
       <div class="input-group input-group-sm sc-base-ig"><input id="sc_base" class="form-control mono" value="192.168"><span class="input-group-text">.</span></div>
