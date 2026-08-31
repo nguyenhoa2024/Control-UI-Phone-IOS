@@ -102,3 +102,30 @@ Thứ tự nên làm:
 2. Kiểm **cấu hình thiết bị**: `view_only` chặn điều khiển, `max_viewers` chặn kết nối thứ hai.
 3. Đo bằng `do-luong.js` để có số, đừng đoán.
 4. Nếu người dùng nói ngược với số liệu của mình → **nghi số liệu trước**, họ dùng hằng ngày.
+
+---
+
+## 6. QUY TẮC SỬA MÃ (học từ 4 lần vấp trong một phiên)
+
+**Mọi sửa mã có `$`, backtick, hoặc ký tự đặc biệt: ghi ra tệp `.js` rồi cho node chạy.**
+Truyền chuỗi mã qua `node -e` trong heredoc của shell thì:
+- `$$` bị nuốt thành `$` -> `querySelector` thay vì `querySelectorAll` -> `TypeError`
+- backtick bị hiểu là lệnh -> mất nguyên đoạn chữ trong tài liệu
+
+```bash
+# SAI
+node -e "let s=f.readFileSync(p); s=s.replace('$$(x)', ...)"
+
+# ĐÚNG
+cat > /tmp/fix.js <<'EOF'
+  ...mã sửa ở đây, không lo escape...
+EOF
+node /tmp/fix.js && rm -f /tmp/fix.js
+```
+
+**Sau mỗi lần vá, `grep` lại đúng dòng vừa sửa** để xem nội dung có đúng ý không —
+đừng tin script báo "ok". Script báo ok chỉ nghĩa là nó tìm thấy chuỗi, không nghĩa là
+chuỗi thay vào đúng như mình định.
+
+**Thay-chuỗi phải đếm số chỗ khớp trước.** Khớp 2 nơi thì `String.replace` chỉ sửa nơi
+đầu tiên rồi im lặng.

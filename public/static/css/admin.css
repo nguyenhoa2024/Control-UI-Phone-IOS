@@ -1630,3 +1630,15 @@ button, .btn, .ca-file, [role="button"] { touch-action: manipulation; }
 :root[data-bs-theme="light"] .lua-more:hover{background:rgba(17,24,39,.08);color:#111827;border-color:rgba(17,24,39,.14)}
 :root[data-bs-theme="light"] .lua-folder.acts .lua-more{background:rgba(79,70,229,.16);border-color:rgba(79,70,229,.45);color:#312e81}
 :root[data-bs-theme="light"] .lua-menu-i:hover{background:rgba(79,70,229,.14);color:#312e81}
+
+/* Dòng TỆP dùng chung kiểu với dòng thư mục: nút ⋯ + menu thả xuống */
+.lua-row{position:relative;align-items:center;gap:8px;min-height:44px}
+.lua-row-main{flex:1 1 auto;min-width:0}
+.lua-row-path{white-space:normal;overflow-wrap:anywhere;line-height:1.28}
+.lua-row-btns{display:none}                      /* thay bằng menu, không bày nút nữa */
+.lua-row .lua-more{opacity:.45}
+.lua-row:hover .lua-more,.lua-row.active .lua-more{opacity:1}
+.lua-row.acts .lua-more{opacity:1;background:rgba(59,130,246,.22);border-color:rgba(59,130,246,.5);color:#fff}
+.lua-row.acts .lua-menu{display:flex;animation:luaMenuIn .13s ease-out}
+:root[data-bs-theme="light"] .lua-row.acts .lua-more{background:rgba(79,70,229,.16);border-color:rgba(79,70,229,.45);color:#312e81}
+@media (max-width:640px){ .lua-row{min-height:50px} .lua-row .lua-more{opacity:.75} }

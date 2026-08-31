@@ -1722,6 +1722,40 @@ Phép kiểm tương phản của tôi báo "khó đọc" ở cả hai chế đ�
 nền dùng màu trong suốt 3–4%, nên nó so chữ với lớp trong suốt thay vì nền thật bên dưới.
 Thực tế chữ sáng trên nền tối và ngược lại, tương phản bình thường.
 
+### 57. Dòng TỆP dùng chung kiểu với dòng thư mục
+
+**Báo lỗi:** "Rồi NÚT 3 chấm ở các file lua đâu.. làm gọn chuyên nghiệp luôn"
+
+Mục 56 mới làm cho thư mục, còn dòng tệp vẫn bày 4 nút — trông chắp vá.
+Nay tệp dùng đúng kiểu đó: một nút ⋯ mở menu thả xuống có chữ
+(Sửa nội dung · Đổi tên / di chuyển · Tải xuống · Xoá tệp), mục Xoá tô đỏ.
+
+Menu thư mục và menu tệp loại trừ lẫn nhau: mở cái này thì cái kia đóng;
+bấm ra ngoài thì đóng hết.
+
+#### Kiểm chứng
+| | Máy tính 1440 | iPhone 390 |
+|---|---|---|
+| Nút cũ còn bày ra | 0 | 0 |
+| Chiều cao dòng | 55px, đều | 55px, đều |
+| Mở menu: tên bị bóp | KHÔNG (163→163px) | KHÔNG (189→189px) |
+| Kích thước menu | 170×169 | 180×185 |
+| Menu tràn ngang | không | không |
+| Mở menu thư mục thì menu tệp đóng | CÓ | CÓ |
+| Bấm ra ngoài đóng hết | CÓ | CÓ |
+| Lỗi JS | không | không |
+
+#### LỖI LẶP LẠI LẦN THỨ TƯ: `$$` bị shell nuốt thành `$`
+Chèn mã bằng `node -e` trong shell làm `$$` thành `$` -> gọi `querySelector` rồi
+`.forEach` -> `TypeError`, menu không đóng được.
+Đã dính ở mục 49 (backtick), 55 (backtick), 56 (`$$`), và lại ở đây.
+
+**QUY TẮC TỪ NAY — đã ghi vào docs/KIEM-THU.md:**
+Mọi sửa mã có `$`, backtick, hay ký tự đặc biệt thì PHẢI ghi ra tệp `.js` rồi cho node chạy.
+TUYỆT ĐỐI không truyền chuỗi mã qua `node -e` trong heredoc của shell.
+Và sau mỗi lần vá: `grep` lại đúng dòng vừa sửa để xác nhận nội dung ĐÚNG NHƯ Ý,
+không chỉ xem script báo "ok".
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.

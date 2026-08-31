@@ -3020,19 +3020,26 @@ async function renderLuaFiles(c) {
   }
 
   // Gom file theo thư mục (kèm cả thư mục RỖNG); mỗi thư mục 1 khối, có thụt lề theo cấp.
-  function fileRow(f, pad) {
-    const on = st.editing && st.editing.path === f.path ? ' active' : '';
-    return `<div class="lua-row${on}" data-path="${esc(f.path)}" style="padding-left:${pad}px">
-      <i class="bi bi-file-earmark-code lua-ic"></i>
-      <div class="lua-row-main"><div class="lua-row-path">${esc(f.path.split('/').pop())}</div>
-        <div class="lua-row-sub">v${f.version} · ${fmtBytes(f.size)}</div></div>
-      <div class="lua-row-btns">
-        <button class="lua-mini" data-a="edit" title="Sửa"><i class="bi bi-pencil"></i></button>
-        <button class="lua-mini" data-a="rename" title="Đổi tên / di chuyển"><i class="bi bi-input-cursor-text"></i></button>
-        <button class="lua-mini" data-a="dl" title="Tải xuống"><i class="bi bi-download"></i></button>
-        <button class="lua-mini danger" data-a="del" title="Xoá"><i class="bi bi-trash"></i></button>
-      </div></div>`;
-  }
+    /* Một dòng tệp = [biểu tượng] [TÊN + phiên bản/dung lượng] [nút ⋯]
+       Giống hệt dòng thư mục: 4 thao tác gom vào một menu thả xuống có chữ,
+       trả lại chỗ cho tên tệp và giữ hàng gọn. */
+    function fileRow(f, pad) {
+      const on = st.editing && st.editing.path === f.path ? ' active' : '';
+      const muc = [
+        ['edit', 'bi-pencil', 'Sửa nội dung', ''],
+        ['rename', 'bi-input-cursor-text', 'Đổi tên / di chuyển', ''],
+        ['dl', 'bi-download', 'Tải xuống', ''],
+        ['del', 'bi-trash', 'Xoá tệp', ' nguy'],
+      ];
+      return `<div class="lua-row${on}" data-path="${esc(f.path)}" style="padding-left:${pad}px">
+        <i class="bi bi-file-earmark-code lua-ic"></i>
+        <div class="lua-row-main"><div class="lua-row-path">${esc(f.path.split('/').pop())}</div>
+          <div class="lua-row-sub">v${f.version} · ${fmtBytes(f.size)}</div></div>
+        <button class="lua-more" data-more="1" title="Thao tác" aria-label="Thao tác"><i class="bi bi-three-dots"></i></button>
+        <div class="lua-menu">${muc.map(([a, ic, tx, cls]) =>
+          `<button class="lua-menu-i${cls}" data-a="${a}"><i class="bi ${ic}"></i><span>${tx}</span></button>`).join('')}</div>
+      </div>`;
+    }
     /* Một dòng thư mục = [mũi tên] [biểu tượng] [TÊN] [số file] [nút ⋯]
        Nút ⋯ mở MENU THẢ XUỐNG có chữ, không chen nút vào hàng nữa — bản trước chen vào
        làm bóp mất tên thư mục (thấy rõ: "AEON" biến mất khi mở nút). */
@@ -3369,7 +3376,7 @@ async function renderLuaFiles(c) {
   /* Bấm ra ngoài -> đóng menu thư mục đang mở (thói quen thường thấy ở mọi menu). */
   document.addEventListener('click', (ev) => {
     if (ev.target.closest('.lua-menu') || ev.target.closest('[data-more]')) return;
-    $$('.lua-folder.acts').forEach((x) => x.classList.remove('acts'));
+    $$('.lua-folder.acts, .lua-row.acts').forEach((x) => x.classList.remove('acts'));
   });
 
   (function noiTimVaSapXep() {
@@ -3425,7 +3432,7 @@ async function renderLuaFiles(c) {
       if (more) {
         e.stopPropagation();
         const dangMo = fh.classList.contains('acts');
-        $$('.lua-folder.acts').forEach((x) => x.classList.remove('acts'));
+        $$('.lua-folder.acts, .lua-row.acts').forEach((x) => x.classList.remove('acts'));
         if (!dangMo) fh.classList.add('acts');
         return;
       }
@@ -3439,6 +3446,15 @@ async function renderLuaFiles(c) {
       return;
     }
     const row = e.target.closest('.lua-row'); if (!row) return;
+    /* Nút ⋯ trên dòng TỆP: mở/đóng menu, giống hệt dòng thư mục. */
+    const rowMore = e.target.closest('[data-more]');
+    if (rowMore) {
+      e.stopPropagation();
+      const dangMo = row.classList.contains('acts');
+      $$('.lua-folder.acts, .lua-row.acts').forEach((x) => x.classList.remove('acts'));
+      if (!dangMo) row.classList.add('acts');
+      return;
+    }
     const path = row.dataset.path, btn = e.target.closest('[data-a]');
     if (!btn) return editFile(path);
     const a = btn.dataset.a;
