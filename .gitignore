@@ -38,3 +38,7 @@ database/backup/
 *.bak
 *.tmd
 *.dump
+
+# Dữ liệu chạy thật khác
+database/lua-meta.json
+research/go-bench/hosts.txt

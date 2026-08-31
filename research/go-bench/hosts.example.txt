@@ -1,0 +1,4 @@
+# Danh sách phone để đo. Mỗi dòng: <ip>:<cổng http>
+# Tạo bản thật tên hosts.txt (đã bị .gitignore) từ danh sách máy của bạn.
+192.168.1.101:46952
+192.168.1.102:46952
