@@ -30,3 +30,11 @@ research/go-bench/out_*.json
 # Quan trọng hơn: bên trong có khoá API viết thẳng (XOAINFO, CHECKOTP, ck_/tk_…),
 # đẩy lên GitHub là lộ vĩnh viễn. Máy mới thì chép tay sang.
 lua-files/
+
+# DỮ LIỆU THẬT — tuyệt đối không đưa lên kho công khai.
+# Bản sao CSDL chứa: tài khoản admin + mã băm mật khẩu, 22 thiết bị kèm IP nội bộ,
+# 30 link kèm token truy cập phone, 86 phiên, 8.262 dòng nhật ký.
+database/backup/
+*.bak
+*.tmd
+*.dump
