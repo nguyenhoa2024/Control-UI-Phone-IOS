@@ -1416,6 +1416,60 @@ Máy tính và Android vẫn giữ nút vì ở đó nó chạy được. Ẩn �
 **BÀI HỌC:** thà bỏ hẳn một nút còn hơn để nó nằm đó mà bấm không ăn — người dùng sẽ
 nghĩ cả hệ thống hỏng. Tính năng phụ thuộc API trình duyệt thì phải KIỂM TRA trước khi hiện.
 
+### 50. Tối ưu mức Nét: nhẹ khi đang động, nét đầy đủ khi màn dừng
+
+**Yêu cầu:** "Tối ưu Nét lại" — mức Nét ngốn 3012 KB/giây, tức 72% toàn bộ đường lên.
+
+#### Đo trước: giảm cái gì thì đỡ mất chất lượng nhất?
+Trên ảnh gốc 750x1334 của phone thật, so với chuẩn 0.9/1.0:
+| Tổ hợp | KB | PSNR |
+|---|---|---|
+| 0.65 / **1.00** | 150 | **43,3** (rất nét) |
+| 0.80 / **0.85** | 151 | **33,4** (mờ) |
+
+**Cùng ~150 KB mà chênh 10 dB.** Kết luận đi ngược trực giác ban đầu của tôi:
+**GIẢM ĐỘ PHÂN GIẢI phá chất lượng nhanh hơn GIẢM MỨC NÉN rất nhiều.**
+Nên khi cần tiết kiệm thì hạ MỨC NÉN, GIỮ NGUYÊN độ phân giải.
+
+#### Cách tối ưu: nhẹ khi động, nét khi dừng
+Lúc màn hình chuyển động mắt không phân biệt được chi tiết — mà đó lại đúng lúc băng thông
+vọt lên. Đổi 3 tấm liên tiếp trở lên -> coi là đang động -> hạ mức nén còn 42% (sàn 0.30);
+vừa có một tấm KHÔNG ĐỔI -> trả lại độ nét đầy đủ ngay tấm kế tiếp.
+Người dùng nhìn vào ảnh TĨNH là chính nên không thấy mất mát.
+
+Đo được: lúc động tấm ảnh còn 76 KB, lúc dừng trở lại 191–192 KB.
+
+#### Cửa sổ gửi đếm theo BYTE thay vì số tấm
+Tấm chênh nhau rất xa (191 KB khi tĩnh, 76 KB khi động). Đếm theo số tấm thì 8 tấm nét
+= 1,5 MB đang bay -> độ trễ vọt, cửa sổ tự co, kẹt ở 8,4 hình/giây dù phone thừa sức
+đẻ 28–40 hình/giây (đo thật). Đếm theo byte thì tự hợp cho mọi cỡ tấm.
+
+#### BA LỖI TÔI TỰ GÂY TRONG CHÍNH LẦN TỐI ƯU NÀY
+1. **Lặp lại lỗi tự quy chiếu đã ghi ở mục 37.** Tôi tính `cửa sổ = tốc-độ-đo-được × thời-gian`,
+   mà tốc độ lại đo từ lượng đã gửi — vốn bị cửa sổ giới hạn. Càng nhỏ càng nhỏ,
+   tụt xuống **1,7 hình/giây**. Đã đổi sang thăm dò tăng dần (nới 25% khi độ trễ < 350ms,
+   thu 30% khi > 700ms).
+2. **`Date.now() - t` với `t` là ĐỐI TƯỢNG** -> ra NaN, mọi so sánh độ trễ sai hết,
+   cửa sổ không bao giờ nới -> Nét kẹt ở 4 hình/giây. Phải là `t.at`.
+3. **Dọn sổ cũ mà không trả lại byte** -> `inBytes` chỉ tăng không giảm, cửa sổ đầy
+   vĩnh viễn, luồng đứng hẳn (**0,1 hình/giây**).
+
+#### Kết quả (qua tên miền, đang vuốt liên tục)
+| Mức | Trước | Sau |
+|---|---|---|
+| Mượt | 518 KB/s | 327–500 KB/s |
+| Cân bằng | 975 KB/s | 790–1036 KB/s |
+| **Nét** | **3012 KB/s** | **1516–2298 KB/s** |
+
+Nét giảm 24–50% mà vẫn nét đầy đủ mỗi khi màn hình dừng.
+
+#### BÀI HỌC
+- **Đo trước khi đoán.** Tôi định giảm độ phân giải cho nhẹ; số liệu cho thấy làm vậy
+  mất chất lượng gấp nhiều lần so với giảm mức nén ở cùng lượng byte.
+- **Đọc lại nhật ký của chính mình.** Lỗi tự-quy-chiếu tôi đã ghi rõ ở mục 37 cho đường admin,
+  vậy mà vẫn lặp lại y hệt ở đường khách. Nhật ký chỉ có giá trị nếu được đọc trước khi làm.
+- Khi đổi kiểu dữ liệu của một biến (số -> đối tượng), phải rà MỌI chỗ dùng nó.
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.

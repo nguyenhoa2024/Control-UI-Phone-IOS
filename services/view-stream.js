@@ -104,6 +104,19 @@ const JQ = [
   { c: '0.64', z: '0.85' },   // 4 — bậc lùi dưới Nét
   { c: '0.80', z: '1.00' },   // 5 = NÉT       (đúng bản cũ)
 ];
+/* NÉT KHI ĐỨNG, NHẸ KHI ĐANG ĐỘNG.
+   Lúc màn hình chuyển động, mắt không phân biệt được chi tiết — mà đó lại ĐÚNG LÚC
+   băng thông vọt lên (đo được mức Nét ngốn 3012 KB/giây khi đang vuốt).
+   Nên: đang động thì hạ mức nén, vừa dừng là trả lại độ nét đầy đủ ngay tấm kế tiếp.
+   Người dùng nhìn vào ảnh TĨNH là chính, nên không thấy mất mát.
+
+   Đo trên phone thật (ảnh gốc 750x1334) cho thấy điều quan trọng:
+   GIẢM ĐỘ PHÂN GIẢI phá chất lượng nhanh hơn GIẢM MỨC NÉN rất nhiều —
+   cùng ~150 KB thì 0.65/1.00 được PSNR 43,3 còn 0.80/0.85 chỉ 33,4 (kém 10 dB).
+   Vì vậy khi cần tiết kiệm thì hạ MỨC NÉN và GIỮ NGUYÊN độ phân giải. */
+const J_MOTION_DROP = 0.42;   // đang động -> nhân mức nén với hệ số này
+const J_MOTION_MIN = '0.30';  // nhưng không xuống dưới mức này
+const J_MOTION_ON = 3;        // đổi liên tiếp bấy nhiêu tấm thì coi là đang động
 const JMAP = { muot: 1, can: 3, net: 5 };
 const J_DROP_MAX = 2;         // chỉ được lùi tối đa 2 bậc so với mức khách chọn
 /* Ngưỡng hàng đợi phải LỚN HƠN vài tấm ảnh, nếu không thì một tấm 60KB đã gần chạm ngưỡng
@@ -116,7 +129,12 @@ const J_DROP_MAX = 2;         // chỉ được lùi tối đa 2 bậc so với 
    Thay bằng PHẢN HỒI THẬT: khách vẽ xong tấm nào thì báo lại tấm đó; server chỉ cho
    một số tấm nhất định "đang bay". Khách chậm thì tự động gửi thưa ra, không bao giờ dồn. */
 const J_BACKLOG = 220 * 1024;      // vẫn giữ làm chốt chặn phụ
-const J_WIN_MIN = 2, J_WIN_MAX = 8, J_STALL = 2500;
+/* CỬA SỔ GỬI ĐẾM THEO BYTE, KHÔNG PHẢI SỐ TẤM.
+   Tấm ảnh chênh nhau rất xa: lúc màn đứng 191 KB, lúc đang động chỉ 76 KB.
+   Đếm theo số tấm thì 8 tấm nét = 1,5 MB đang bay — quá nhiều, độ trễ vọt lên,
+   cửa sổ tự co về mức nhỏ nhất rồi kẹt ở 8,4 hình/giây (đã đo), dù phone thừa sức
+   đẻ 28–40 hình/giây. Đếm theo byte thì cửa sổ tự hợp lý cho MỌI cỡ tấm. */
+const J_BYTES_MIN = 96 * 1024, J_BYTES_MAX = 900 * 1024, J_STALL = 2500;
 const J_FPS_LOW = 12, J_FPS_HIGH = 20;
 const J_ADAPT = 1500;
 
@@ -131,7 +149,8 @@ function attachJpeg(ws, ctx, d, ip, ua, qual) {
   let lvl = pick;
   let alive = true, lastHash = '', lanes = 0;
   let sentN = 0, sentBy = 0, adaptAt = Date.now();
-  let inflight = 0, ackAt = Date.now(), rtt = 120, win = 3;
+  let inflight = 0, inBytes = 0, ackAt = Date.now(), rtt = 120;
+  let winBytes = 300 * 1024;                       // lượng byte cho phép "đang bay"
   const sentTs = new Map();          // số thứ tự -> thời điểm gửi
   let seq = 0;
 
@@ -140,7 +159,14 @@ function attachJpeg(ws, ctx, d, ip, ua, qual) {
   }, TOUCH_MS);
   try { sessions.touchSnapshotViewer({ sid: ctx.sid, deviceId: d.id, ip, ua }); } catch (_) {}
 
-  const sq = () => ({ ext: 'jpg', compress: JQ[lvl].c, zoom: JQ[lvl].z });
+  let changeStreak = 0;                 // số tấm ĐỔI liên tiếp -> nhận biết đang động
+  const sq = () => {
+    const q = JQ[lvl];
+    if (changeStreak < J_MOTION_ON) return { ext: 'jpg', compress: q.c, zoom: q.z };
+    // đang động: hạ mức nén, GIỮ NGUYÊN độ phân giải
+    const c = Math.max(Number(J_MOTION_MIN), Number(q.c) * J_MOTION_DROP).toFixed(2);
+    return { ext: 'jpg', compress: c, zoom: q.z };
+  };
 
   function grab(ms) {
     return new Promise((resolve) => {
@@ -176,24 +202,33 @@ function attachJpeg(ws, ctx, d, ip, ua, qual) {
     while (alive && ws.readyState === ws.OPEN) {
       adapt();
       // Khách im lặng quá lâu (treo/mất mạng) -> dọn sổ, khỏi kẹt vĩnh viễn
-      if (inflight > 0 && Date.now() - ackAt > J_STALL) { inflight = 0; sentTs.clear(); }
-      if (inflight >= win || ws.bufferedAmount > J_BACKLOG || lanes >= 4) { await sleep(8); continue; }
+      if (inflight > 0 && Date.now() - ackAt > J_STALL) { inflight = 0; inBytes = 0; sentTs.clear(); }
+      if (inBytes >= winBytes || ws.bufferedAmount > J_BACKLOG || lanes >= 4) { await sleep(8); continue; }
       lanes++;
       grab(1500).then((b) => {
         lanes--;
         if (!alive || !b) return;
         const h = crypto.createHash('md5').update(b).digest('hex').slice(0, 8);
-        if (h === lastHash) return;                 // màn không đổi -> 0 byte
+        if (h === lastHash) { changeStreak = 0; return; }   // màn đứng -> 0 byte, và trả lại độ nét
         lastHash = h;
-        if (inflight >= win) return;               // vừa đầy chỗ -> bỏ tấm này, tấm sau tươi hơn
+        if (changeStreak < 99) changeStreak++;
+        if (inBytes >= winBytes) return;           // vừa đầy chỗ -> bỏ tấm này, tấm sau tươi hơn
         const sq2 = (++seq) & 0xffff;
         const head = Buffer.allocUnsafe(3);
         head.writeUInt8(3, 0);                     // loại 3 = ảnh JPEG
         head.writeUInt16BE(sq2, 1);                // số thứ tự để khách báo lại
         try {
           ws.send(Buffer.concat([head, b]), { binary: true });
-          inflight++; sentTs.set(sq2, Date.now()); sentN++; sentBy += b.length;
-          if (sentTs.size > 64) { const k = sentTs.keys().next(); if (!k.done) sentTs.delete(k.value); }
+          inflight++; inBytes += b.length;
+          sentTs.set(sq2, { at: Date.now(), n: b.length });
+          sentN++; sentBy += b.length;
+          /* Dọn sổ cũ thì PHẢI TRẢ LẠI byte, nếu không inBytes chỉ tăng mà không giảm
+             -> cửa sổ đầy vĩnh viễn, luồng đứng hẳn (đo được tụt còn 0,1 hình/giây). */
+          if (sentTs.size > 64) {
+            const k = sentTs.keys().next();
+            if (!k.done) { const old = sentTs.get(k.value); sentTs.delete(k.value);
+              if (old) { inBytes = Math.max(0, inBytes - (old.n || 0)); if (inflight > 0) inflight--; } }
+          }
         } catch (_) {}
       }).catch(() => { lanes--; });
       await sleep(15);
@@ -215,12 +250,19 @@ function attachJpeg(ws, ctx, d, ip, ua, qual) {
         const t = sentTs.get(j.a);
         if (t != null) {
           sentTs.delete(j.a);
-          rtt = rtt * 0.8 + Math.min(4000, Date.now() - t) * 0.2;
+          rtt = rtt * 0.8 + Math.min(4000, Math.max(1, Date.now() - t.at)) * 0.2;
+          inBytes = Math.max(0, inBytes - (t.n || 0));
         }
         if (inflight > 0) inflight--;
         ackAt = Date.now();
-        // Khách theo kịp -> cho bay thêm; chậm -> co lại. Đây mới là tín hiệu THẬT.
-        win = rtt < 400 ? Math.min(J_WIN_MAX, win + 1) : Math.max(J_WIN_MIN, win - 1);
+        /* THĂM DÒ TĂNG DẦN, KHÔNG tính cửa sổ từ tốc độ đo được.
+           Lần đầu tôi làm: cửa sổ = tốc-độ-đo-được × thời-gian. Nhưng tốc độ lại đo từ
+           chính lượng đã gửi, mà lượng đó bị cửa sổ giới hạn -> TỰ QUY CHIẾU, càng nhỏ
+           càng nhỏ, tụt xuống 1,7 hình/giây (đã đo). Đây đúng là lỗi tôi đã ghi ở mục 37
+           cho đường admin mà vẫn lặp lại.
+           Cách đúng: nới đều khi độ trễ còn thấp, thu mạnh khi độ trễ vọt lên. */
+        if (rtt < 350) winBytes = Math.min(J_BYTES_MAX, winBytes * 1.25 + 16 * 1024);
+        else if (rtt > 700) winBytes = Math.max(J_BYTES_MIN, winBytes * 0.7);
       }
     } catch (_) {}
   });
