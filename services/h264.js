@@ -56,11 +56,19 @@ const FPS = 25;                    // nhịp lấy ảnh từ phone (LAN đo đ�
      ctl  = cửa sổ điều khiển của admin: ưu tiên ĐỘ TRỄ THẤP, nét vừa phải
      view = khách xem qua link: cho khách tự chọn 3 mức
    Mỗi (máy + mức) là một bộ mã hoá riêng; nhiều khách cùng máy CÙNG mức thì vẫn dùng chung. */
+/* gop = số khung giữa hai KHUNG MỐC. Khung mốc tốn ~100 KB nên càng thưa càng rẻ,
+   NHƯNG mỗi lần nghẽn phải chờ khung mốc mới phát lại được — thưa quá thì màn hình
+   đứng lâu ("bị treo"). Phiên CÓ ĐIỀU KHIỂN cần khung mốc dày để hồi phục nhanh;
+   phiên chỉ ngồi xem thì để thưa cho tiết kiệm. */
 const PROFILES = {
-  ctl:      { zoom: '0.55', crf: 28, maxrate: '560k', bufsize: '900k' },
-  'v-muot': { zoom: '0.45', crf: 30, maxrate: '360k', bufsize: '600k' },   // nhẹ nhất, mạng yếu
-  'v-can':  { zoom: '0.55', crf: 28, maxrate: '560k', bufsize: '900k' },   // mặc định
-  'v-net':  { zoom: '0.75', crf: 24, maxrate: '1100k', bufsize: '1800k' }, // nét, cần mạng khá
+  ctl:      { zoom: '0.55', crf: 28, maxrate: '560k',  bufsize: '900k',  gop: 50 },
+  'v-muot': { zoom: '0.45', crf: 30, maxrate: '360k',  bufsize: '600k',  gop: 125 },
+  'v-can':  { zoom: '0.55', crf: 28, maxrate: '560k',  bufsize: '900k',  gop: 125 },
+  'v-net':  { zoom: '0.75', crf: 24, maxrate: '1100k', bufsize: '1800k', gop: 125 },
+  // Khách ĐANG ĐIỀU KHIỂN: khung mốc mỗi 1 giây -> nghẽn xong hồi phục nhanh, đỡ cảm giác treo
+  'c-muot': { zoom: '0.45', crf: 30, maxrate: '420k',  bufsize: '500k',  gop: 25 },
+  'c-can':  { zoom: '0.55', crf: 28, maxrate: '640k',  bufsize: '700k',  gop: 25 },
+  'c-net':  { zoom: '0.75', crf: 24, maxrate: '1200k', bufsize: '1400k', gop: 25 },
 };
 const DEFAULT_PROFILE = 'ctl';
 /* KHUNG MỐC PHẢI THẬT THƯA. Đo trên màn hình iOS thật (ảnh nguồn 80 KB):
@@ -148,7 +156,7 @@ class Encoder {
       '-f', 'image2pipe', '-framerate', String(FPS), '-i', 'pipe:0',
       '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2',   // H.264 bắt buộc chiều chẵn (đo được 525x934 -> lỗi)
       '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency',
-      '-pix_fmt', 'yuv420p', '-g', String(GOP),
+      '-pix_fmt', 'yuv420p', '-g', String(this.prof.gop || GOP),
       // CRF + TRẦN: màn tĩnh thì CRF quyết định nên rất rẻ; lúc chuyển động mạnh thì
       // trần chặn lại, tự giảm nét chút xíu thay vì phình băng thông (đo: 212 -> dưới 70 KB/s).
       '-crf', String(this.prof.crf), '-maxrate', this.prof.maxrate, '-bufsize', this.prof.bufsize,
@@ -162,7 +170,7 @@ class Encoder {
       // kiểu đó phải gom đủ ~20 khung mới nhả khung đầu -> đưa vào 15 ảnh mà không ra khung nào (đã dính).
       // Một luồng vẫn dư sức: đo được 275 hình/giây, ta chỉ cần 25.
       '-threads', '1',
-      '-x264-params', 'sliced-threads=0:keyint=' + GOP + ':min-keyint=' + GOP + ':scenecut=0',
+      '-x264-params', 'sliced-threads=0:keyint=' + (this.prof.gop || GOP) + ':min-keyint=' + (this.prof.gop || GOP) + ':scenecut=0',
       '-flush_packets', '1',
       '-f', 'h264', 'pipe:1',
     ];
@@ -204,11 +212,29 @@ class Encoder {
     this.pulling = true;
     const gap = Math.round(1000 / FPS);
     const LANES = 6;   // phone đo được 82 hình/giây ở 6 làn — thừa sức nuôi 25 hình/giây
-    let issue = 0, write = 0, lanes = 0;
+    let issue = 0, write = 0, lanes = 0, skipped = 0;
     const pend = new Map();                       // số thứ tự -> ảnh, chờ tới lượt mới ghi
     let gen = 0, curProc = null;                  // đổi tiến trình -> bỏ kết quả của tiến trình cũ
+    /* CHỜ CÓ HẠN. Lấy ảnh song song thì ảnh về không theo thứ tự: đo thật lấy ảnh mất
+       86ms (giữa) nhưng có lúc tới 643ms. Bắt ảnh về sớm nằm chờ ảnh về muộn thì cộng thêm
+       tới 535ms độ trễ (đã đo) — chính là chỗ gây lag khi điều khiển.
+       Video TRỰC TIẾP thì khung MỚI quan trọng hơn khung đúng thứ tự: quá hạn thì BỎ khung
+       thiếu rồi đi tiếp, độ trễ cộng thêm bị chặn ở mức WAIT_MAX thay vì nửa giây. */
+    const WAIT_MAX = 70;
+    let waitFrom = 0;
     const flush = () => {
-      while (pend.has(write)) {
+      for (;;) {
+        if (!pend.has(write)) {
+          // khung đang đợi chưa về: quá hạn mà đã có khung sau -> bỏ khung thiếu, đi tiếp
+          if (!waitFrom) { waitFrom = Date.now(); break; }
+          if (Date.now() - waitFrom < WAIT_MAX || pend.size === 0) break;
+          let nxt = -1;
+          for (const k of pend.keys()) if (k > write && (nxt < 0 || k < nxt)) nxt = k;
+          if (nxt < 0) break;
+          skipped += nxt - write;
+          write = nxt;
+        }
+        waitFrom = 0;
         const b = pend.get(write); pend.delete(write); write++;
         if (b && this.proc && this.proc.stdin.writable) {
           this.lastJpeg = b;

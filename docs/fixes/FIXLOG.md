@@ -1209,6 +1209,61 @@ Nút trên điện thoại: 3 nút Mượt/CB/Nét đều hiện và bấm đư�
   do test bỏ qua bước `POST /daemon_spawn` mà trang khách vẫn làm — cổng 46968 trên phone
   chỉ mở SAU khi khởi động dịch vụ màn hình.
 
+### 45. Điều khiển qua link bị lag và "treo" — tách đường theo NHU CẦU
+
+**Báo lỗi:** "điều khiển qua Link lag quá" · "Nó bị treo, không điều khiển mượt được
+NHƯ TRƯỚC qua Link gửi khách"
+
+Chữ "như trước" là manh mối: bản H.264 tôi làm đã khiến việc ĐIỀU KHIỂN kém hơn bản JPEG cũ.
+
+#### Đo ra ba nguyên nhân cộng dồn
+
+**1. Bộ đệm sắp thứ tự chờ vô hạn (do tôi).** Lấy ảnh 6 làn song song thì ảnh về không theo
+thứ tự, mà video bắt buộc đúng thứ tự. Ảnh về sớm phải NẰM CHỜ ảnh về muộn:
+| Chặng | Giữa | 90% | Tệ nhất |
+|---|---|---|---|
+| Lấy ảnh từ phone | 86ms | 240ms | 643ms |
+| **Nằm chờ sắp thứ tự** | 0ms | 42ms | **535ms** |
+Sửa: chờ CÓ HẠN 70ms, quá hạn thì bỏ khung thiếu rồi đi tiếp.
+
+**2. "Treo" 5 giây mỗi lần nghẽn (do tôi).** Đường khách khi nghẽn thì dừng và chờ khung mốc,
+mà khung mốc 5 giây mới có một cái -> màn hình đứng yên 5 giây. Đường ADMIN đã có
+`requestKey()` từ mục 39 nhưng **tôi quên làm cho đường khách**. Đã thêm.
+Thêm hồ sơ khung-mốc-dày (`c-*`, mỗi 1 giây) cho phiên có điều khiển.
+
+**3. Bản chất H.264 không hợp với việc điều khiển.**
+| | JPEG (cũ) | H.264 (mới) |
+|---|---|---|
+| Đường đi | trình duyệt hỏi -> server lấy -> trả | lấy theo nhịp -> xếp thứ tự -> mã hoá -> đẩy |
+| Độ trễ | **~86ms** | ~150–250ms cộng dồn |
+| Vẽ khung mới nhất ngay | có | phải đúng thứ tự, phụ thuộc khung mốc |
+
+#### Cách xử lý: TÁCH ĐƯỜNG THEO NHU CẦU
+```js
+if (VIEW_ONLY) { h264Start(); }   // chỉ xem  -> H.264, ăn ít băng thông hơn 5–20 lần
+else           { pump(); }        // điều khiển -> ảnh rời, bấm là thấy ngay
+```
+Hai việc khác nhau cần hai thứ khác nhau: khách ngồi xem lâu thì cần TIẾT KIỆM;
+khách đang bấm thì cần NHẠY. Băng thông giờ đã dư (4,17 MB/giây) nên đổi băng thông
+lấy độ nhạy là xứng đáng.
+
+#### Kết quả đo
+| | Trước (H.264 cho cả hai) | Sau (tách đường) |
+|---|---|---|
+| Phiên ĐIỀU KHIỂN | 150–250ms, có lúc treo 2,4 giây | **74ms · 36,3 hình/giây** |
+| Phiên CHỈ XEM | 13–64 KB/giây | giữ nguyên H.264, 13–64 KB/giây |
+
+Xác minh: máy chỉ-xem mở kênh H.264 (95 gói); máy cho-điều-khiển chạy ảnh rời.
+
+#### BÀI HỌC
+- **Tối ưu cho một mục đích có thể phá mục đích khác.** H.264 giảm băng thông 5–20 lần
+  nhưng cộng thêm 100–150ms độ trễ — với việc xem thì đáng, với việc điều khiển thì hỏng.
+  Đừng áp một giải pháp cho cả hai chỉ vì nó "tốt hơn".
+- Khi người dùng nói **"không còn được như trước"**, đó là dữ kiện quan trọng nhất:
+  nghĩa là bản cũ có thứ mà bản mới đánh mất. Phải tìm cho ra thứ đó thay vì tinh chỉnh bản mới.
+- Thêm cơ chế bảo vệ ở một đường thì phải rà xem đường song song có cần không.
+  `requestKey()` thêm cho admin ở mục 39, đường khách thiếu suốt 6 mục mới lộ ra.
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.

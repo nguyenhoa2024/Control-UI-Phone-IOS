@@ -298,8 +298,22 @@
       if(fsRetry <= 6) setTimeout(h264Start, Math.min(800*fsRetry, 5000));
     };
   }
-  h264Start();
-  pump();                                                   // chạy song song lúc đầu; H.264 lên là tự dừng
+  /* CHỌN ĐƯỜNG THEO NHU CẦU — hai việc khác nhau cần hai thứ khác nhau:
+
+     CHỈ XEM  -> H.264. Ăn ít băng thông hơn 5–20 lần, khách xem lâu không tốn đường truyền.
+                 Trễ thêm chút không sao vì khách chỉ ngồi nhìn.
+
+     ĐIỀU KHIỂN -> ẢNH RỜI. Bấm xong phải thấy phản hồi NGAY.
+                 H.264 phải qua: lấy ảnh theo nhịp -> xếp đúng thứ tự -> mã hoá -> chờ khung mốc,
+                 cộng lại ~150–250ms; ảnh rời chỉ ~86ms và luôn vẽ tấm MỚI NHẤT vừa về.
+                 Đo thật cho thấy điều khiển qua H.264 kém mượt hẳn — đúng như người dùng phản ánh.
+                 Băng thông giờ đã dư (4,17 MB/giây) nên đổi băng thông lấy độ nhạy là xứng đáng. */
+  if (VIEW_ONLY) {
+    h264Start();
+    pump();                     // chạy song song lúc đầu; H.264 lên là tự dừng
+  } else {
+    pump();                     // phiên ĐIỀU KHIỂN: dùng ảnh rời cho nhạy tay
+  }
 
   // ==== ĐIỀU KHIỂN qua WebSocket "RC" (chỉ khi được phép) ====
   var ws=null, wsReady=false, heartIv=null, reconnectT=null, unloading=false;

@@ -71,16 +71,20 @@ function handleUpgrade(req, socket, head) {
   }).catch(() => { try { socket.destroy(); } catch (_) {} });
 }
 
-const QMAP = { muot: 'v-muot', can: 'v-can', net: 'v-net' };
+// Phien CO DIEU KHIEN dung ho so khung moc day (c-*) de nghen xong hoi phuc nhanh;
+// phien chi xem dung ho so thua (v-*) cho tiet kiem bang thong.
+const QMAP_VIEW = { muot: 'v-muot', can: 'v-can', net: 'v-net' };
+const QMAP_CTL  = { muot: 'c-muot', can: 'c-can', net: 'c-net' };
 
 function attach(ws, ctx, d, ip, ua, qual) {
+  const QMAP = ctx.viewOnly ? QMAP_VIEW : QMAP_CTL;
   /* Duong KHACH tach hoan toan khoi duong admin: ho so rieng, tran bang thong rieng.
      Khach doi muc net -> doi sang bo ma hoa khac, khong dung chung voi cua so admin. */
-  let profKey = QMAP[qual] || 'v-can';
+  let profKey = QMAP[qual] || (ctx.viewOnly ? 'v-can' : 'c-can');
   let enc = h264.forDevice(d, profKey);
   if (!enc) { try { ws.close(); } catch (_) {} return; }
 
-  let stalled = false;            // đang chờ khung mốc để phát lại sau khi nghẽn
+  let stalled = false, asked = false;   // đang chờ khung mốc để phát lại sau khi nghẽn
   let sent = 0, dropped = 0;
   let alive = true;
 
@@ -103,7 +107,17 @@ function attach(ws, ctx, d, ip, ua, qual) {
       if (!alive) return;
       // Khách không theo kịp -> ngừng, chờ khung mốc mới phát tiếp (bỏ giữa chừng là vỡ hình)
       if (ws.bufferedAmount > BACKLOG_MAX) { stalled = true; dropped++; return; }
-      if (stalled) { if (!key) { dropped++; return; } stalled = false; }
+      if (stalled) {
+        /* Nghẽn xong phải chờ khung mốc mới phát lại được (khung thường dựa vào khung trước).
+           Khung mốc 5 giây mới có một cái -> khách NHÌN MÀN ĐỨNG YÊN tới 5 giây = "bị treo".
+           Xin khung mốc NGAY, đúng một lần cho mỗi lần nghẽn -> treo còn ~0,3 giây.
+           (Đường admin đã có cơ chế này từ mục 39; đường khách thì tôi quên làm.) */
+        if (!key) {
+          if (!asked && enc) { asked = true; try { enc.requestKey(); } catch (_) {} }
+          dropped++; return;
+        }
+        stalled = false; asked = false;
+      }
       if (send(key ? 1 : 2, unit)) sent++;
     },
   };
@@ -118,7 +132,7 @@ function attach(ws, ctx, d, ip, ua, qual) {
     const e2 = h264.forDevice(d, next);
     if (!e2) return;                      // chạm trần bộ mã hoá -> giữ nguyên mức cũ
     try { enc.removeClient(client); } catch (_) {}
-    profKey = next; enc = e2; stalled = false;
+    profKey = next; enc = e2; stalled = false; asked = false;
     client.ready = false;
     enc.addClient(client);
     try { ws.send(JSON.stringify({ q: q })); } catch (_) {}   // báo lại để nút hiện đúng
