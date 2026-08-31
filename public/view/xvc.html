@@ -59,8 +59,9 @@
     button.ic{width:31px;height:31px}
     #bar .r{gap:4px}
   }
-  #stage{position:fixed;inset:var(--top) 0 0 0;background:#000;touch-action:none}
-  #cv{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+  #stage{position:fixed;inset:var(--top) 0 0 0;background:#000;touch-action:none;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  /* Canvas mang đúng cỡ khung hình; CSS co cho vừa màn mà giữ tỷ lệ (GPU làm, miễn phí). */
+  #cv{max-width:100%;max-height:100%;width:auto;height:auto;display:block;margin:auto;touch-action:none;cursor:crosshair}
   #ov{position:fixed;inset:var(--top) 0 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;z-index:5;background:rgba(0,0,0,.6);pointer-events:none}
   #ov.hide{display:none}
   .spin{width:34px;height:34px;border:3px solid rgba(255,255,255,.2);border-top-color:#22d3ee;border-radius:50%;animation:sp 1s linear infinite}
@@ -166,31 +167,33 @@
 
   // ==== Vòng lặp SNAPSHOT (khung hình = ảnh JPG) ====
   var dpr = Math.min(window.devicePixelRatio||1, 2);
-  var box = { x:0, y:0, w:0, h:0 };   // vùng vẽ ảnh (CSS px) để map toạ độ chạm
   var imgW=0, imgH=0, firstFrame=false, stopped=false, snapTimer=null;
 
-  function fitCanvas(){
-    var r = cv.getBoundingClientRect();
-    cv.width = Math.max(1, Math.round(r.width*dpr));
-    cv.height = Math.max(1, Math.round(r.height*dpr));
-  }
-  window.addEventListener('resize', fitCanvas);
-  fitCanvas();
+  /* ĐÃ GỠ fitCanvas: từ nay canvas mang ĐÚNG cỡ khung hình (xem draw()), việc co cho vừa
+     màn để CSS lo. Giữ hàm cũ sẽ ghi đè kích thước và làm ảnh kéo méo mỗi lần xoay máy. */
 
-  function draw(img){
-    // Nhận cả 3 loại: <img> (ảnh rời), ImageBitmap (ảnh tĩnh đầu tiên), VideoFrame (H.264)
-    imgW = img.naturalWidth || img.displayWidth || img.codedWidth || img.width;
-    imgH = img.naturalHeight || img.displayHeight || img.codedHeight || img.height;
-    var r = cv.getBoundingClientRect();
-    var cw = r.width, ch = r.height;
-    var scale = Math.min(cw/imgW, ch/imgH);
-    var dw = imgW*scale, dh = imgH*scale;
-    var dx = (cw-dw)/2, dy = (ch-dh)/2;
-    box = { x:dx, y:dy, w:dw, h:dh };
-    ctx.fillStyle = '#000'; ctx.fillRect(0,0,cv.width,cv.height);
-    ctx.drawImage(img, dx*dpr, dy*dpr, dw*dpr, dh*dpr);
-    if(!firstFrame){ firstFrame=true; ov.classList.add('hide'); dotEl.className='dot on'; }
-  }
+    /* VẼ 1:1, ĐỂ TRÌNH DUYỆT LO PHẦN CO GIÃN.
+       Bản cũ mỗi khung làm ba việc nặng: đo lại bố cục (getBoundingClientRect — ép trình duyệt
+       tính lại layout), xoá sạch canvas, rồi CO GIÃN ảnh 750x1334 bằng CPU.
+       Lặp 20 lần mỗi giây trên điện thoại là đủ rớt khung — chính là lý do link khách xem
+       kém mượt hơn Control All dù server gửi y hệt nhau.
+       Nay: đặt canvas ĐÚNG BẰNG cỡ khung rồi vẽ thẳng vào góc; phần phóng to cho vừa màn hình
+       để CSS/GPU làm (miễn phí). Chỉ tính lại KHI cỡ khung đổi, không phải mỗi khung. */
+    var dimKey = '';
+    function draw(img){
+      var iw = img.naturalWidth || img.displayWidth || img.codedWidth || img.width;
+      var ih = img.naturalHeight || img.displayHeight || img.codedHeight || img.height;
+      if(!iw || !ih) return;
+      imgW = iw; imgH = ih;
+      var k = iw + 'x' + ih;
+      if(k !== dimKey){                       // chỉ chạy khi cỡ khung THAY ĐỔI
+        dimKey = k;
+        cv.width = iw; cv.height = ih;        // canvas = đúng cỡ khung -> vẽ 1:1
+        cv.style.aspectRatio = iw + '/' + ih; // CSS tự co cho vừa, giữ đúng tỷ lệ
+      }
+      ctx.drawImage(img, 0, 0);               // không co giãn, không xoá nền
+      if(!firstFrame){ firstFrame=true; ov.classList.add('hide'); dotEl.className='dot on'; }
+    }
 
   // Tải SONG SONG nhiều ảnh (giấu độ trễ mạng), luôn vẽ ảnh MỚI nhất, bỏ ảnh cũ đến trễ -> mượt hơn hẳn.
   function perfNow(){ return (window.performance && performance.now) ? performance.now() : Date.now(); }
@@ -378,10 +381,12 @@
 
   // ---- map toạ độ con trỏ -> chuẩn hoá 0..1 trong vùng ảnh ----
   function norm(clientX, clientY){
+    /* Canvas GIỜ LÀ chính tấm ảnh (vẽ 1:1, CSS co cho vừa), nên toạ độ chạm ánh xạ
+       thẳng theo khung của canvas — không cần lệch (box) như bản cũ nữa. */
     var r = cv.getBoundingClientRect();
-    if(!box.w || !box.h) return null;
-    var nx = (clientX - r.left - box.x) / box.w;
-    var ny = (clientY - r.top  - box.y) / box.h;
+    if(!r.width || !r.height) return null;
+    var nx = (clientX - r.left) / r.width;
+    var ny = (clientY - r.top)  / r.height;
     if(nx<0||ny<0||nx>1||ny>1) { nx=Math.min(1,Math.max(0,nx)); ny=Math.min(1,Math.max(0,ny)); }
     return { nx:nx, ny:ny };
   }

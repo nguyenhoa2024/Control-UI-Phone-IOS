@@ -37,8 +37,20 @@ const VIEWER_PATHS = new Set(['/', '/screen.html', '/index.html', '/xscreen', '/
 
 // Nạp & cache template viewer tự build (public/view/xvc.html)
 let _tpl = null;
+let _tplMtime = 0;
+/* Nhớ nội dung trang khách để khỏi đọc file mỗi lượt, NHƯNG phải kiểm tra file có đổi không.
+   Bản cũ đọc MỘT LẦN rồi nhớ mãi: sửa xvc.html xong mà tiến trình chưa khởi động lại thì
+   khách VẪN NHẬN BẢN CŨ. Đã dính thật — sửa nhiều lần mà người dùng vẫn báo lỗi y nguyên,
+   vì thứ họ nhận được không phải thứ mình vừa sửa.
+   Kiểm tra thời điểm sửa file rất rẻ (statSync ~microgiây) so với việc gửi nhầm bản cũ. */
 function viewerTemplate() {
-  if (_tpl == null) _tpl = fs.readFileSync(path.join(__dirname, '..', 'public', 'view', 'xvc.html'), 'utf8');
+  const f = path.join(__dirname, '..', 'public', 'view', 'xvc.html');
+  try {
+    const m = fs.statSync(f).mtimeMs;
+    if (_tpl == null || m !== _tplMtime) { _tpl = fs.readFileSync(f, 'utf8'); _tplMtime = m; }
+  } catch (_) {
+    if (_tpl == null) _tpl = fs.readFileSync(f, 'utf8');
+  }
   return _tpl;
 }
 

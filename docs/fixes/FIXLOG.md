@@ -1569,6 +1569,48 @@ tốn nhiều công và làm băng thông xấu đi 10 lần.
 điều mà phép đo lệch của tôi che mất. Khi người dùng nói ngược với số liệu của mình,
 phải nghi số liệu trước.
 
+### 53. Vì sao link khách xem kém mượt hơn Control All — và một lỗi che mắt suốt nhiều mục
+
+**Câu hỏi:** "điều khiển 1 thiết bị qua link lại không xem mượt được như ở Control All, lỗi do đâu"
+
+Server gửi y hệt nhau (đo ở mục 52: 19,1 so với 19,3 hình/giây). Khác biệt nằm ở TRÌNH DUYỆT.
+
+#### Nguyên nhân 1: hàm vẽ của link khách nặng hơn nhiều
+| Mỗi khung hình | Control All | Link khách (cũ) |
+|---|---|---|
+| Đo lại bố cục (`getBoundingClientRect`) | không | **có** — ép trình duyệt tính lại layout |
+| Xoá sạch canvas | không | **có** |
+| Co giãn ảnh bằng CPU | không — vẽ 1:1, CSS lo | **có** — resample 750x1334 |
+
+Ba việc đó lặp 20 lần mỗi giây trên điện thoại là đủ rớt khung.
+Sửa: canvas mang ĐÚNG cỡ khung hình, vẽ 1:1 vào góc, phần phóng to cho vừa màn để CSS/GPU làm.
+Chỉ tính lại KHI cỡ khung đổi. Toạ độ chạm ánh xạ thẳng theo khung canvas (bỏ biến `box`).
+Gỡ luôn `fitCanvas()` cũ vì nó ghi đè kích thước mỗi lần xoay máy.
+
+Kiểm chứng: canvas 413x734 (đúng cỡ khung) hiển thị 390x693 — tỷ lệ đúng, không méo, ảnh 97%.
+Toạ độ chạm gửi đi: `x: 0.8 -> 0.2` tại `y: 0.5` — chính xác.
+
+#### Nguyên nhân 2 (NGHIÊM TRỌNG): server phục vụ BẢN CŨ của trang khách
+`viewerTemplate()` đọc `xvc.html` **MỘT LẦN rồi nhớ mãi** trong biến `_tpl`.
+Phát hiện lúc kiểm tra: file nguồn có mã mới (`dimKey` xuất hiện 3 lần) nhưng nội dung
+server gửi ra vẫn là mã cũ (`fitCanvas` 3 lần, `dimKey` 0 lần) — tiến trình đã chạy 33 phút
+không khởi động lại.
+
+**Nghĩa là nhiều sửa đổi của tôi vào `xvc.html` có thể CHƯA TỪNG tới tay người dùng.**
+Điều này giải thích vì sao có những lần sửa xong mà họ vẫn báo lỗi y nguyên.
+
+Sửa: kiểm tra `mtime` của file trước khi dùng bản nhớ; file đổi thì đọc lại.
+`statSync` tốn vài microgiây, rẻ hơn nhiều so với việc gửi nhầm bản cũ.
+Kiểm chứng: `touch xvc.html` -> server nạp lại ngay, không cần khởi động lại tiến trình.
+
+#### BÀI HỌC
+- **Nhớ nội dung file thì PHẢI kiểm tra file có đổi không.** Nhớ vĩnh viễn là cái bẫy im lặng:
+  mã đúng, test đúng, mà người dùng vẫn nhận bản cũ — và mình đi tìm lỗi ở chỗ không có lỗi.
+- **Cùng một luồng dữ liệu, hai cách vẽ cho trải nghiệm rất khác.** Khi người dùng nói
+  "cái này mượt hơn cái kia" mà server gửi y hệt, phải soi phía trình duyệt.
+- Trước khi kết luận "đã sửa xong", hãy kiểm tra thứ SERVER ĐANG PHỤC VỤ, không phải
+  thứ trong file nguồn.
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.
