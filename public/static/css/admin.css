@@ -1538,3 +1538,46 @@ button, .btn, .ca-file, [role="button"] { touch-action: manipulation; }
 /* Nút lật trang: mũi tên to rõ, dễ bấm bằng ngón tay */
 .gc-fl-prev,.gc-fl-next,.sdc-prev,.sdc-next{font-size:1.35rem;font-weight:700;line-height:1}
 @media (hover:none){ .sdc-prev,.sdc-next{min-width:44px} }
+
+/* ===== Lua Files: thanh tìm + sắp xếp, tên thư mục đầy đủ, gom nút ===== */
+.lua-side{display:flex;flex-direction:column;min-width:0;flex:0 0 var(--lua-listw,320px)}
+.lua-side .lua-list{flex:1 1 auto}
+.lua-tools{display:flex;gap:6px;align-items:center;margin-bottom:6px;flex:none}
+.lua-find-w{position:relative;flex:1 1 auto;min-width:0;display:flex;align-items:center}
+.lua-find-w>.bi-search{position:absolute;left:9px;font-size:.8rem;color:var(--ca-tx2);pointer-events:none;opacity:.8}
+.lua-q{width:100%;min-width:0;padding:7px 28px 7px 28px;border-radius:9px;font-size:.8rem;
+  border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:#e2e8f0;outline:none}
+.lua-q:focus{border-color:#3b82f6;background:rgba(59,130,246,.08)}
+.lua-q::-webkit-search-cancel-button{display:none}
+.lua-q-x{position:absolute;right:5px;width:20px;height:20px;border:0;border-radius:6px;cursor:pointer;
+  background:rgba(255,255,255,.08);color:#cbd5e1;display:grid;place-items:center;font-size:.62rem}
+.lua-q-x:hover{background:rgba(239,68,68,.25);color:#fff}
+.lua-sort{flex:none;padding:7px 8px;border-radius:9px;font-size:.78rem;cursor:pointer;
+  border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:#e2e8f0;outline:none}
+.lua-sort:focus{border-color:#3b82f6}
+
+/* TÊN THƯ MỤC HIỆN ĐẦY ĐỦ — trước đây bị cắt vì 4 nút thao tác chiếm chỗ.
+   Nay 4 nút gom vào một nút ba chấm, tên được xuống dòng thay vì cắt cụt. */
+.lua-folder{align-items:flex-start}
+.lua-folder-name{white-space:normal;overflow-wrap:anywhere;line-height:1.28;padding-top:1px}
+.lua-folder>.lua-chev,.lua-folder>.lua-fic,.lua-folder-n,.lua-more{margin-top:1px}
+
+/* Nhóm nút ẩn đi, bấm ba chấm mới hiện */
+.lua-folder-btns{display:none;opacity:1;transform:none}
+.lua-folder.acts .lua-folder-btns{display:flex;flex-basis:100%;margin-top:6px;padding-left:2px}
+.lua-more{flex:none;width:26px;height:26px;font-size:.78rem;opacity:.55}
+.lua-folder:hover .lua-more,.lua-folder.sel .lua-more,.lua-folder.acts .lua-more{opacity:1}
+.lua-folder.acts .lua-more{border-color:#3b82f6;background:rgba(59,130,246,.2);color:#fff}
+
+:root[data-bs-theme="light"] .lua-q,:root[data-bs-theme="light"] .lua-sort{
+  border-color:rgba(17,24,39,.14);background:rgba(17,24,39,.04);color:#111827}
+:root[data-bs-theme="light"] .lua-q-x{background:rgba(17,24,39,.06);color:#111827}
+
+/* Màn hẹp: thanh công cụ xuống dòng cho đỡ chật */
+@media (max-width:640px){
+  .lua-side{flex:0 0 auto}
+  .lua-tools{flex-wrap:wrap}
+  .lua-find-w{flex:1 1 100%}
+  .lua-sort{flex:1 1 auto}
+  .lua-more{width:30px;height:30px}
+}

@@ -2924,7 +2924,8 @@ function highlightLua(src, marks) {
 
 /* Kho .lua + Global Lua Version. Mọi thay đổi tự tăng version (server lo). */
 async function renderLuaFiles(c) {
-  const st = { files: [], folders: [], trash: [], version: 0, stats: {}, editing: null, folder: '', open: new Set(['']) };
+  const st = { files: [], folders: [], trash: [], version: 0, stats: {}, editing: null, folder: '', open: new Set(['']),
+                 q: '', sort: 'name' };
 
   c.innerHTML = `
     <div class="lua-mgr">
@@ -2943,7 +2944,19 @@ async function renderLuaFiles(c) {
         </div>
       </div>
       <div class="lua-body" id="luaBody">
+        <div class="lua-side">
+          <div class="lua-tools">
+            <div class="lua-find-w"><i class="bi bi-search"></i>
+              <input id="luaQ" class="lua-q" type="search" placeholder="Tìm thư mục / file…" spellcheck="false" autocomplete="off">
+              <button class="lua-q-x" id="luaQX" type="button" title="Xoá tìm" hidden><i class="bi bi-x-lg"></i></button>
+            </div>
+            <select id="luaSort" class="lua-sort" title="Sắp xếp">
+              <option value="name">A → Z</option><option value="name2">Z → A</option>
+              <option value="new">Mới nhất</option><option value="old">Cũ nhất</option>
+            </select>
+          </div>
         <div class="lua-list glass" id="luaList"></div>
+        </div>
         <div class="lua-split" id="luaSplit" title="Kéo sang trái/phải để đổi độ rộng · Bấm đúp để thu gọn">
           <span class="lua-split-grip"></span>
           <button class="lua-split-btn" id="luaSplitBtn" type="button"><i class="bi bi-chevron-left"></i></button>
@@ -3027,7 +3040,7 @@ async function renderLuaFiles(c) {
     const fic = dir === '' ? 'bi-hdd-stack' : (open ? 'bi-folder2-open' : 'bi-folder2');
     return `<div class="lua-folder${sel}${open ? ' open' : ''}" data-folder="${esc(dir)}" style="padding-left:${pad}px">
       ${chev}<i class="bi ${fic} lua-fic"></i>
-      <span class="lua-folder-name">${esc(label)}</span><span class="lua-folder-n">${count}</span>
+      <span class="lua-folder-name" title="${esc(dir || '/ (gốc)')}">${esc(label)}</span><span class="lua-folder-n">${count}</span><button class="lua-mini lua-more" data-more="1" title="Thao tác"><i class="bi bi-three-dots"></i></button>
       <div class="lua-folder-btns">
         <button class="lua-mini" data-fa="newfile" title="File mới trong thư mục"><i class="bi bi-file-earmark-plus"></i></button>
         <button class="lua-mini" data-fa="upload" title="Tải file vào thư mục"><i class="bi bi-upload"></i></button>
@@ -3040,16 +3053,44 @@ async function renderLuaFiles(c) {
     const folders = new Set(st.folders || []);
     const byDir = {};
     st.files.forEach((f) => { const i = f.path.lastIndexOf('/'); const d = i > 0 ? f.path.slice(0, i) : ''; (byDir[d] = byDir[d] || []).push(f); if (i > 0) { const p = d.split('/'); for (let k = 1; k <= p.length; k++) folders.add(p.slice(0, k).join('/')); } });
-    const dirs = [...folders].filter(Boolean).sort((a, b) => a.localeCompare(b));
+    /* Thời điểm của một thư mục = tệp MỚI NHẤT bên trong nó (kể cả thư mục con),
+       vì bản thân thư mục không có mốc thời gian riêng. */
+    const thoiDiem = {};
+    st.files.forEach((f) => { const t = Date.parse(f.updatedAt || 0) || 0; const i2 = f.path.lastIndexOf("/");
+      const d0 = i2 > 0 ? f.path.slice(0, i2) : "";
+      const pp = d0 ? d0.split("/") : [];
+      for (let k = 0; k <= pp.length; k++) { const key = pp.slice(0, k).join("/");
+        if (!thoiDiem[key] || t > thoiDiem[key]) thoiDiem[key] = t; } });
+    const tuKhoa = (st.q || "").trim().toLowerCase();
+    const khop = (s2) => !tuKhoa || String(s2).toLowerCase().includes(tuKhoa);
+    const xepDir = (a, b) => {
+      if (st.sort === "name2") return b.localeCompare(a);
+      if (st.sort === "new") return (thoiDiem[b] || 0) - (thoiDiem[a] || 0) || a.localeCompare(b);
+      if (st.sort === "old") return (thoiDiem[a] || 0) - (thoiDiem[b] || 0) || a.localeCompare(b);
+      return a.localeCompare(b);
+    };
+    const xepFile = (a, b) => {
+      if (st.sort === "name2") return b.path.localeCompare(a.path);
+      if (st.sort === "new") return (Date.parse(b.updatedAt || 0) || 0) - (Date.parse(a.updatedAt || 0) || 0);
+      if (st.sort === "old") return (Date.parse(a.updatedAt || 0) || 0) - (Date.parse(b.updatedAt || 0) || 0);
+      return a.path.localeCompare(b.path);
+    };
+    Object.keys(byDir).forEach((k) => byDir[k].sort(xepFile));
+    /* Đang tìm: chỉ giữ thư mục khớp tên HOẶC có tệp khớp bên trong; và mở sẵn để thấy ngay. */
+    let dirs = [...folders].filter(Boolean).sort(xepDir);
+    if (tuKhoa) {
+      dirs = dirs.filter((d) => khop(d.split("/").pop()) || (byDir[d] || []).some((f) => khop(f.path.split("/").pop())));
+      dirs.forEach((d) => { const pp = d.split("/"); for (let k = 1; k <= pp.length; k++) st.open.add(pp.slice(0, k).join("/")); });
+    }
     let html = '<div class="lua-dz-hint"><i class="bi bi-cloud-arrow-up"></i> Kéo-thả file .lua vào đây (thả lên 1 thư mục để lưu vào đúng thư mục đó)</div>';
     const rootFiles = byDir[''] || [], rootOpen = st.open.has('');
     html += folderHead('', '/ (gốc)', 0, rootFiles.length, false, rootOpen);
-    if (rootOpen) html += rootFiles.map((f) => fileRow(f, 8 + 34)).join('');
+    if (rootOpen) html += rootFiles.filter((f) => khop(f.path.split("/").pop())).map((f) => fileRow(f, 8 + 34)).join('');
     dirs.forEach((d) => {
       if (!ancestorsOpen(d)) return;                       // cha đang đóng -> ẩn cả nhánh
       const depth = d.split('/').length, open = st.open.has(d);
       html += folderHead(d, d.split('/').pop(), depth, (byDir[d] || []).length, true, open);
-      if (open) html += (byDir[d] || []).map((f) => fileRow(f, 8 + depth * 15 + 34)).join('');
+      if (open) html += (byDir[d] || []).filter((f) => khop(f.path.split("/").pop())).map((f) => fileRow(f, 8 + depth * 15 + 34)).join('');
     });
     if (!dirs.length && !rootFiles.length) html += '<div class="lua-empty">Chưa có file/thư mục — bấm “Thư mục”, “File mới” hoặc kéo-thả .lua vào đây.</div>';
     $list.innerHTML = html;
@@ -3315,6 +3356,28 @@ async function renderLuaFiles(c) {
     try { const r = await api('/lua/folder-delete', { method: 'POST', body: { path: dir } }); toast('Đã xoá thư mục (' + r.deleted + ' file) → v' + r.version, 'ok'); if (st.folder === dir || st.folder.indexOf(dir + '/') === 0) st.folder = ''; blankEditor(); await refresh(); } catch (e) { toast(e.message, 'err'); }
   }
 
+  /* --------- Tìm kiếm + sắp xếp thư mục/file --------- */
+  (function noiTimVaSapXep() {
+    const $q = $('#luaQ'), $x = $('#luaQX'), $s = $('#luaSort');
+    if (!$q || !$s) return;
+    let hen = null;
+    const apDung = () => {
+      st.q = $q.value || '';
+      if ($x) $x.hidden = !st.q;
+      drawList();
+    };
+    // gõ tới đâu lọc tới đó, nhưng chờ 120ms cho khỏi vẽ lại liên tục
+    $q.addEventListener('input', () => { clearTimeout(hen); hen = setTimeout(apDung, 120); });
+    $q.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $q.value = ''; apDung(); } });
+    if ($x) $x.addEventListener('click', () => { $q.value = ''; apDung(); $q.focus(); });
+    try { const luu = localStorage.getItem('lua_sort'); if (luu) { st.sort = luu; $s.value = luu; } } catch (_) {}
+    $s.addEventListener('change', () => {
+      st.sort = $s.value;
+      try { localStorage.setItem('lua_sort', st.sort); } catch (_) {}   // nhớ lựa chọn cho lần sau
+      drawList();
+    });
+  })();
+
   /* --------- Upload (nút + kéo thả) --------- */
   async function uploadFiles(fileList, targetFolder) {
     const files = [...fileList].filter((f) => /\.(lua|txt|json)$/i.test(f.name));
@@ -3341,6 +3404,16 @@ async function renderLuaFiles(c) {
   $list.addEventListener('click', (e) => {
     const fh = e.target.closest('.lua-folder');
     if (fh) {
+      /* Nút ba chấm: gom 4 thao tác lại một chỗ cho gọn, bấm mới hiện.
+         Trước đây 4 nút luôn nằm đó nên tên thư mục bị cắt cụt (FB_CO…). */
+      const more = e.target.closest('[data-more]');
+      if (more) {
+        e.stopPropagation();
+        const dangMo = fh.classList.contains('acts');
+        $$('.lua-folder.acts').forEach((x) => x.classList.remove('acts'));
+        if (!dangMo) fh.classList.add('acts');
+        return;
+      }
       const dir = fh.dataset.folder, fb = e.target.closest('[data-fa]');
       if (!fb) { st.folder = dir; if (st.open.has(dir)) st.open.delete(dir); else st.open.add(dir); drawMeta(); drawList(); return; } // click = mở/đóng thư mục
       const fa = fb.dataset.fa;

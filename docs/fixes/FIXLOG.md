@@ -1645,6 +1645,34 @@ phải hỏi: **họ có đang chạy CÙNG một nhánh mã với mình không?
 Cũng vì vậy mà thêm chỉ báo trên giao diện: để lần sau người dùng nói được ngay
 "máy tôi đang chạy đường nào", thay vì hai bên đoán nhau.
 
+### 55. Lua Files: tìm kiếm, sắp xếp, tên đầy đủ, gom nút
+
+**Yêu cầu:** "Thêm lọc theo thời gian or theo name đầu để dễ tìm kiếm" · "show full name" ·
+"tối ưu các nút làm 1 NÚT gọn, click vào mới xem được các nút hiện tại"
+
+#### Vì sao tên bị cắt
+Mỗi dòng thư mục có BỐN nút thao tác luôn nằm đó (file mới, tải lên, đổi tên, xoá),
+chiếm hết chỗ nên tên phải cắt cụt: , .
+
+#### Đã làm
+- **Gom 4 nút vào MỘT nút ba chấm** — bấm mới hiện. Tên thư mục được trả lại chỗ,
+  hiện đầy đủ và xuống dòng nếu quá dài thay vì cắt cụt.
+- **Ô tìm kiếm**: gõ tới đâu lọc tới đó (chờ 120ms cho khỏi vẽ lại liên tục), lọc cả tên
+  thư mục lẫn tên tệp bên trong, tự mở nhánh có kết quả. Esc để xoá nhanh.
+- **Sắp xếp 4 kiểu**: A→Z, Z→A, Mới nhất, Cũ nhất. Lựa chọn được nhớ cho lần sau.
+  Thư mục không có mốc thời gian riêng nên lấy theo **tệp mới nhất bên trong** (kể cả thư mục con).
+
+#### Kiểm chứng
+| Màn | Ô tìm | Tên bị cắt | Tràn ngang | Nút ba chấm |
+|---|---|---|---|---|
+| PC 1440 | ok | KHÔNG | không | 26px |
+| Laptop 1024 | 224px | KHÔNG | không | 26px |
+| iPhone 390 | 342px (xuống dòng) | KHÔNG | không | 30px |
+| Phone 360 | 312px | KHÔNG | không | 30px |
+
+Tên hiện đủ: ,  (trước là , ).
+Tìm "AEO": 5 → 2 thư mục. Đổi Z→A và Mới nhất đều đảo đúng thứ tự. Không lỗi JS.
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.
