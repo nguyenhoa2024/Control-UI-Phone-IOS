@@ -25,3 +25,8 @@ Thumbs.db
 research/go-bench/.gocache/
 research/go-bench/*.exe
 research/go-bench/out_*.json
+
+# Tệp Lua của người dùng — là DỮ LIỆU, không phải mã nguồn.
+# Quan trọng hơn: bên trong có khoá API viết thẳng (XOAINFO, CHECKOTP, ck_/tk_…),
+# đẩy lên GitHub là lộ vĩnh viễn. Máy mới thì chép tay sang.
+lua-files/
