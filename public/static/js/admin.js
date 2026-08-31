@@ -3033,20 +3033,29 @@ async function renderLuaFiles(c) {
         <button class="lua-mini danger" data-a="del" title="Xoá"><i class="bi bi-trash"></i></button>
       </div></div>`;
   }
-  function folderHead(dir, label, depth, count, ops, open) {
-    const sel = st.folder === dir ? ' sel' : '';
-    const pad = 8 + depth * 15;
-    const chev = `<i class="bi bi-chevron-right lua-chev"></i>`;
-    const fic = dir === '' ? 'bi-hdd-stack' : (open ? 'bi-folder2-open' : 'bi-folder2');
-    return `<div class="lua-folder${sel}${open ? ' open' : ''}" data-folder="${esc(dir)}" style="padding-left:${pad}px">
-      ${chev}<i class="bi ${fic} lua-fic"></i>
-      <span class="lua-folder-name" title="${esc(dir || '/ (gốc)')}">${esc(label)}</span><span class="lua-folder-n">${count}</span><button class="lua-mini lua-more" data-more="1" title="Thao tác"><i class="bi bi-three-dots"></i></button>
-      <div class="lua-folder-btns">
-        <button class="lua-mini" data-fa="newfile" title="File mới trong thư mục"><i class="bi bi-file-earmark-plus"></i></button>
-        <button class="lua-mini" data-fa="upload" title="Tải file vào thư mục"><i class="bi bi-upload"></i></button>
-        ${ops ? `<button class="lua-mini" data-fa="frename" title="Đổi tên thư mục"><i class="bi bi-input-cursor-text"></i></button><button class="lua-mini danger" data-fa="fdel" title="Xoá thư mục"><i class="bi bi-trash"></i></button>` : ''}
-      </div></div>`;
-  }
+    /* Một dòng thư mục = [mũi tên] [biểu tượng] [TÊN] [số file] [nút ⋯]
+       Nút ⋯ mở MENU THẢ XUỐNG có chữ, không chen nút vào hàng nữa — bản trước chen vào
+       làm bóp mất tên thư mục (thấy rõ: "AEON" biến mất khi mở nút). */
+    function folderHead(dir, label, depth, count, ops, open) {
+      const sel = st.folder === dir ? ' sel' : '';
+      const pad = 8 + depth * 15;
+      const fic = dir === '' ? 'bi-hdd-stack' : (open ? 'bi-folder2-open' : 'bi-folder2');
+      const mucMenu = [
+        ['newfile', 'bi-file-earmark-plus', 'File mới', ''],
+        ['upload', 'bi-upload', 'Tải file lên', ''],
+      ].concat(ops ? [
+        ['frename', 'bi-input-cursor-text', 'Đổi tên', ''],
+        ['fdel', 'bi-trash', 'Xoá thư mục', ' nguy'],
+      ] : []);
+      return `<div class="lua-folder${sel}${open ? ' open' : ''}" data-folder="${esc(dir)}" style="padding-left:${pad}px">
+        <i class="bi bi-chevron-right lua-chev"></i><i class="bi ${fic} lua-fic"></i>
+        <span class="lua-folder-name" title="${esc(dir || '/ (gốc)')}">${esc(label)}</span>
+        <span class="lua-folder-n">${count}</span>
+        <button class="lua-more" data-more="1" title="Thao tác" aria-label="Thao tác"><i class="bi bi-three-dots"></i></button>
+        <div class="lua-menu">${mucMenu.map(([fa, ic, tx, cls]) =>
+          `<button class="lua-menu-i${cls}" data-fa="${fa}"><i class="bi ${ic}"></i><span>${tx}</span></button>`).join('')}</div>
+      </div>`;
+    }
   // Thư mục chỉ hiện khi MỌI cha đang mở (đóng cha -> ẩn con)
   const ancestorsOpen = (d) => { const p = d.split('/'); for (let k = 1; k < p.length; k++) { if (!st.open.has(p.slice(0, k).join('/'))) return false; } return true; };
   function drawList() {
@@ -3357,6 +3366,12 @@ async function renderLuaFiles(c) {
   }
 
   /* --------- Tìm kiếm + sắp xếp thư mục/file --------- */
+  /* Bấm ra ngoài -> đóng menu thư mục đang mở (thói quen thường thấy ở mọi menu). */
+  document.addEventListener('click', (ev) => {
+    if (ev.target.closest('.lua-menu') || ev.target.closest('[data-more]')) return;
+    $$('.lua-folder.acts').forEach((x) => x.classList.remove('acts'));
+  });
+
   (function noiTimVaSapXep() {
     const $q = $('#luaQ'), $x = $('#luaQX'), $s = $('#luaSort');
     if (!$q || !$s) return;

@@ -1673,6 +1673,55 @@ chiếm hết chỗ nên tên phải cắt cụt: `FB_CO…`, `FILE_H…`.
 Tên hiện đủ: `FB_COOKIE_XT`, `FILE_HE_THONG` (trước là `FB_CO…`, `FILE_H…`).
 Tìm "AEO": 5 → 2 thư mục. Đổi Z→A và Mới nhất đều đảo đúng thứ tự. Không lỗi JS.
 
+### 56. Lua Files: làm lại giao diện cây thư mục + đồng bộ sáng/tối
+
+**Báo lỗi:** "Nhìn cái UI gì nản vậy, làm đẹp gọn chuyên nghiệp hơn được không" ·
+"đồng bộ UI cho 2 chế độ sáng tối luôn"
+
+#### LỖI TÔI GÂY RA Ở MỤC 55
+Ảnh người dùng gửi cho thấy **tên "AEON" biến mất** khi mở nút thao tác.
+Nguyên nhân: tôi cho nhóm nút `flex-basis:100%` để nó xuống hàng riêng, nhưng
+`.lua-folder` KHÔNG có `flex-wrap:wrap` — nên nút không xuống hàng mà bóp tên về 0.
+
+#### Làm lại
+- Nút ⋯ nay mở **MENU THẢ XUỐNG nổi lên trên** (`position:absolute`), không chen vào hàng.
+  Dòng thư mục giữ nguyên chiều cao và tên không bao giờ bị bóp.
+- Menu có **chữ kèm biểu tượng** (File mới · Tải file lên · Đổi tên · Xoá thư mục)
+  thay vì 4 biểu tượng trần — nhìn là hiểu, không phải rê chuột đoán.
+- Mục "Xoá thư mục" tô đỏ riêng.
+- Bấm ra ngoài là menu tự đóng.
+- Dòng thư mục cao đều 38px (máy tính) / 44px (điện thoại), khoảng cách và cỡ chữ đồng nhất.
+
+#### Đồng bộ sáng/tối
+Điểm dễ sót: `<select>` mà không đặt `color-scheme` thì **danh sách xổ ra của trình duyệt
+vẫn giữ màu hệ điều hành** — nền tối mà danh sách trắng toát, rất chỏi.
+Đã đặt `color-scheme` theo từng chế độ, kèm màu mũi tên, màu `<option>`, viền khi chọn,
+màu số đếm file và màu nút ⋯ cho cả hai chế độ.
+
+#### Kiểm chứng
+| | Máy tính 1440 | iPhone 390 |
+|---|---|---|
+| Chiều cao các dòng | 43px, đều nhau | 48px, đều nhau |
+| Mở menu: tên có bị bóp | KHÔNG (159px → 159px) | KHÔNG (175px → 175px) |
+| Mở menu: dòng có xô đẩy | không (43 → 43) | không (48 → 48) |
+| Kích thước menu | 168×169 | 180×185 |
+| Menu tràn ra ngoài | không | không |
+| Lỗi JS | không | không |
+
+Chế độ tối: chữ `rgb(226,232,240)`, `color-scheme: dark`.
+Chế độ sáng: chữ `rgb(17,24,39)`, `color-scheme: light`. Số đếm và nút ⋯ đổi màu theo.
+
+#### LỖI PHỤ: `$` thành `$$`
+Khi chèn mã bằng script qua shell, `$$` bị nuốt thành `$` — thành ra gọi `querySelector`
+rồi `.forEach` trên một phần tử, ném `TypeError`, menu không mở được.
+**Bài học lặp lại lần thứ ba trong phiên: viết mã có `$`, backtick hay ký tự đặc biệt thì
+PHẢI ghi ra tệp script rồi cho node chạy, đừng truyền chuỗi qua heredoc của shell.**
+
+#### Ghi chú về phép đo
+Phép kiểm tương phản của tôi báo "khó đọc" ở cả hai chế độ — nhưng đó là do TEST SAI:
+nền dùng màu trong suốt 3–4%, nên nó so chữ với lớp trong suốt thay vì nền thật bên dưới.
+Thực tế chữ sáng trên nền tối và ngược lại, tương phản bình thường.
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.
