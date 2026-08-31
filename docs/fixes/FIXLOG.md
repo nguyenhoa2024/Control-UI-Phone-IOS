@@ -1407,10 +1407,10 @@ Máy khách chậm (giả lập vẽ 120ms/tấm): hệ thống gửi thưa ra, 
 **Báo lỗi:** "Bỏ luôn nút khi điều khiển qua link đi không tác dụng" (ảnh nút ⛶).
 
 iOS Safari KHÔNG cho phần tử thường vào toàn màn hình — chỉ video mới được.
- không tồn tại trên iPhone, nên bấm nút
+`document.documentElement.requestFullscreen` không tồn tại trên iPhone, nên bấm nút
 không có gì xảy ra, người dùng tưởng hỏng.
 
-**Sửa:** kiểm tra trình duyệt có hỗ trợ thật không; không hỗ trợ thì  luôn nút.
+**Sửa:** kiểm tra trình duyệt có hỗ trợ thật không; không hỗ trợ thì `remove()` luôn nút.
 Máy tính và Android vẫn giữ nút vì ở đó nó chạy được. Ẩn đi cũng rộng thêm chỗ trên thanh nút.
 
 **BÀI HỌC:** thà bỏ hẳn một nút còn hơn để nó nằm đó mà bấm không ăn — người dùng sẽ
