@@ -109,7 +109,14 @@ const J_DROP_MAX = 2;         // chỉ được lùi tối đa 2 bậc so với 
 /* Ngưỡng hàng đợi phải LỚN HƠN vài tấm ảnh, nếu không thì một tấm 60KB đã gần chạm ngưỡng
    64KB -> phanh liên tục, kẹt ở 12–13 hình/giây (đã đo). Để 3–4 tấm bay cùng lúc là đủ
    lấp đường truyền mà vẫn không dồn ứ quá lâu. */
-const J_BACKLOG = 220 * 1024;
+/* KHÔNG dùng bufferedAmount làm tín hiệu nghẽn được nữa: đó là hàng đợi PHÍA SERVER,
+   nó rót vào Cloudflare rất nhanh rồi báo "rỗng" trong khi máy khách phía sau vẫn đang ngộp.
+   Qua đường hầm thì tín hiệu đó VÔ NGHĨA — server cứ đẩy, khung dồn giữa đường,
+   khách xem hình cũ (đo được: đẩy 2533 KB/giây xuống điện thoại 5G).
+   Thay bằng PHẢN HỒI THẬT: khách vẽ xong tấm nào thì báo lại tấm đó; server chỉ cho
+   một số tấm nhất định "đang bay". Khách chậm thì tự động gửi thưa ra, không bao giờ dồn. */
+const J_BACKLOG = 220 * 1024;      // vẫn giữ làm chốt chặn phụ
+const J_WIN_MIN = 2, J_WIN_MAX = 8, J_STALL = 2500;
 const J_FPS_LOW = 12, J_FPS_HIGH = 20;
 const J_ADAPT = 1500;
 
@@ -124,6 +131,9 @@ function attachJpeg(ws, ctx, d, ip, ua, qual) {
   let lvl = pick;
   let alive = true, lastHash = '', lanes = 0;
   let sentN = 0, sentBy = 0, adaptAt = Date.now();
+  let inflight = 0, ackAt = Date.now(), rtt = 120, win = 3;
+  const sentTs = new Map();          // số thứ tự -> thời điểm gửi
+  let seq = 0;
 
   const beat = setInterval(() => {
     if (alive) { try { sessions.touchSnapshotViewer({ sid: ctx.sid, deviceId: d.id, ip, ua }); } catch (_) {} }
@@ -147,11 +157,16 @@ function attachJpeg(ws, ctx, d, ip, ua, qual) {
     const now = Date.now(), dt = (now - adaptAt) / 1000;
     if (dt < J_ADAPT / 1000) return;
     const fps = sentN / dt;
-    if (sentN >= 5) {
+    if (sentN >= 4) {
+      /* CĂN CỨ LÀ ĐỘ TRỄ PHẢN HỒI CỦA MÁY KHÁCH, không phải nhịp hình.
+         Nhịp hình bị chính PHONE giới hạn: ở mức Nét nó chỉ đẻ được 7,1 hình/giây (đo thật),
+         nên lấy nhịp làm chuẩn thì mức Nét LÚC NÀO CŨNG bị coi là "giật" rồi bị hạ oan —
+         đúng chuyện người dùng phàn nàn.
+         Độ trễ gửi->báo-vẽ-xong mới nói đúng máy khách có theo kịp hay không. */
       const san = Math.max(0, pick - J_DROP_MAX);        // sàn: không lùi quá 2 bậc
       const truoc = lvl;
-      if (fps < J_FPS_LOW && lvl > san) lvl--;            // đang giật -> lùi một bậc
-      else if (fps > J_FPS_HIGH && lvl < pick) lvl++;     // đỡ rồi -> trả về mức khách chọn
+      if (rtt > 900 && lvl > san) lvl--;                 // khách đuối thật -> lùi một bậc
+      else if (rtt < 350 && lvl < pick) lvl++;           // khách thoải mái -> trả về mức đã chọn
       if (lvl !== truoc) { lastHash = ''; try { ws.send(JSON.stringify({ lvl, pick })); } catch (_) {} }
     }
     sentN = 0; sentBy = 0; adaptAt = now;
@@ -160,7 +175,9 @@ function attachJpeg(ws, ctx, d, ip, ua, qual) {
   (async function loop() {
     while (alive && ws.readyState === ws.OPEN) {
       adapt();
-      if (ws.bufferedAmount > J_BACKLOG || lanes >= 4) { await sleep(8); continue; }
+      // Khách im lặng quá lâu (treo/mất mạng) -> dọn sổ, khỏi kẹt vĩnh viễn
+      if (inflight > 0 && Date.now() - ackAt > J_STALL) { inflight = 0; sentTs.clear(); }
+      if (inflight >= win || ws.bufferedAmount > J_BACKLOG || lanes >= 4) { await sleep(8); continue; }
       lanes++;
       grab(1500).then((b) => {
         lanes--;
@@ -168,9 +185,16 @@ function attachJpeg(ws, ctx, d, ip, ua, qual) {
         const h = crypto.createHash('md5').update(b).digest('hex').slice(0, 8);
         if (h === lastHash) return;                 // màn không đổi -> 0 byte
         lastHash = h;
-        if (ws.bufferedAmount > J_BACKLOG) return;  // vừa nghẽn -> bỏ tấm này, tấm sau tươi hơn
-        const head = Buffer.allocUnsafe(1); head.writeUInt8(3, 0);   // loại 3 = ảnh JPEG
-        try { ws.send(Buffer.concat([head, b]), { binary: true }); sentN++; sentBy += b.length; } catch (_) {}
+        if (inflight >= win) return;               // vừa đầy chỗ -> bỏ tấm này, tấm sau tươi hơn
+        const sq2 = (++seq) & 0xffff;
+        const head = Buffer.allocUnsafe(3);
+        head.writeUInt8(3, 0);                     // loại 3 = ảnh JPEG
+        head.writeUInt16BE(sq2, 1);                // số thứ tự để khách báo lại
+        try {
+          ws.send(Buffer.concat([head, b]), { binary: true });
+          inflight++; sentTs.set(sq2, Date.now()); sentN++; sentBy += b.length;
+          if (sentTs.size > 64) { const k = sentTs.keys().next(); if (!k.done) sentTs.delete(k.value); }
+        } catch (_) {}
       }).catch(() => { lanes--; });
       await sleep(15);
     }
@@ -184,8 +208,21 @@ function attachJpeg(ws, ctx, d, ip, ua, qual) {
   };
   ws.on('close', close); ws.on('error', close);
   ws.on('message', (m) => {
-    try { const j = JSON.parse(String(m).slice(0, 200));
-      if (j && j.q && JMAP[j.q] != null) { pick = JMAP[j.q]; lvl = pick; lastHash = ''; } } catch (_) {}
+    try {
+      const j = JSON.parse(String(m).slice(0, 200));
+      if (j && j.q && JMAP[j.q] != null) { pick = JMAP[j.q]; lvl = pick; lastHash = ''; return; }
+      if (j && j.a != null) {          // khách báo đã VẼ XONG tấm số j.a
+        const t = sentTs.get(j.a);
+        if (t != null) {
+          sentTs.delete(j.a);
+          rtt = rtt * 0.8 + Math.min(4000, Date.now() - t) * 0.2;
+        }
+        if (inflight > 0) inflight--;
+        ackAt = Date.now();
+        // Khách theo kịp -> cho bay thêm; chậm -> co lại. Đây mới là tín hiệu THẬT.
+        win = rtt < 400 ? Math.min(J_WIN_MAX, win + 1) : Math.max(J_WIN_MIN, win - 1);
+      }
+    } catch (_) {}
   });
 }
 

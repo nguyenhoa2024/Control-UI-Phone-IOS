@@ -1358,6 +1358,50 @@ Bố cục 8 nút vừa hết ở 375/390/430px, không tràn ngang.
 - Khi thay một thang giá trị người dùng đã quen mắt, phải giữ ĐÚNG các mốc cũ.
   Lệch 20% là đủ để họ nhận ra "không còn như trước".
 
+### 48. Lag nặng qua link: bufferedAmount là tín hiệu nghẽn SAI qua đường hầm
+
+**Báo lỗi:** "Tôi vừa test, điều khiển lag vcl luôn"
+
+#### Lỗi gốc — tôi đọc nhầm tín hiệu nghẽn
+Đường đẩy ảnh dùng `ws.bufferedAmount` để biết khi nào nên ngừng. Nhưng đó là hàng đợi
+**PHÍA SERVER**: nó rót vào Cloudflare rất nhanh rồi báo "rỗng", trong khi máy khách phía sau
+vẫn đang ngộp. **Qua đường hầm thì tín hiệu đó vô nghĩa.**
+Hậu quả: server cứ đẩy hết tốc lực — đo được **2533 KB/giây xuống điện thoại 5G** —
+khung dồn lại giữa đường, khách xem toàn hình cũ. Chính là cảm giác lag.
+
+Lỗi này nặng thêm vì ở mục 47 tôi vừa bỏ quy tắc hạ-theo-băng-thông (để tôn trọng lựa chọn
+của khách), tức bỏ luôn cái phanh cuối cùng.
+
+#### Sửa: PHẢN HỒI THẬT TỪ MÁY KHÁCH
+Gói ảnh nay là `[1B loại][2B số thứ tự][JPEG]`. Khách **vẽ xong** tấm nào thì báo lại số đó.
+Server chỉ cho tối đa `win` tấm "đang bay" (2–8, tự nới/co theo độ trễ phản hồi).
+Khách chậm -> tự động gửi thưa ra, không bao giờ dồn. Đây là cách đường admin đã dùng từ mục 37.
+
+#### Sửa tiếp: căn cứ hạ mức phải là ĐỘ TRỄ, không phải nhịp hình
+Lần đầu tôi lấy nhịp hình làm căn cứ (dưới 12 hình/giây thì hạ). Sai, vì **chính PHONE
+giới hạn nhịp**: ở mức Nét nó chỉ đẻ được **7,1 hình/giây** (đo thật) — nên mức Nét
+LÚC NÀO CŨNG bị coi là "giật" rồi bị hạ oan, đúng chuyện người dùng phàn nàn ở mục 47.
+Đổi sang: hạ khi độ trễ gửi->báo-vẽ-xong > 900ms, trả về mức đã chọn khi < 350ms.
+
+#### Kết quả (qua tên miền)
+| Mức | Trước (không phanh) | Sau (có phản hồi thật) |
+|---|---|---|
+| Mượt | 560 KB/s | 402 KB/s |
+| Cân bằng | 1169 KB/s | 993 KB/s |
+| **Nét** | **2533 KB/s** | **1807 KB/s** |
+
+Máy khách chậm (giả lập vẽ 120ms/tấm): hệ thống gửi thưa ra, **giữ nguyên mức nét khách chọn**
+(chỉ số tự-chỉnh = "giữ nguyên" ở mọi phép đo).
+
+#### BÀI HỌC
+- **`bufferedAmount` chỉ đúng khi nối THẲNG.** Có proxy/đường hầm ở giữa thì nó đo hàng đợi
+  của chặng đầu, không phải của người nhận. Muốn biết người nhận có theo kịp thì
+  PHẢI HỎI HỌ — không có cách nào khác.
+- **Giới hạn của nguồn không phải là dấu hiệu nghẽn.** Phone chỉ đẻ 7 hình/giây ở mức nét cao;
+  lấy nhịp hình làm căn cứ nghẽn thì hạ nhầm mãi. Phải đo đúng thứ mình muốn biết.
+- Gỡ một cơ chế bảo vệ vì nó gây tác dụng phụ thì **phải thay bằng cơ chế khác ngay**,
+  đừng để trống — mục 47 gỡ phanh băng thông mà không thay gì, mục này trả giá.
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.

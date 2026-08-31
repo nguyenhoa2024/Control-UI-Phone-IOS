@@ -277,16 +277,27 @@
       var u8 = new Uint8Array(ev.data); if(!u8.length) return;
       var t = u8[0], body = u8.subarray(1);
       if(t === 3){                                          // ảnh JPEG server ĐẨY xuống (phiên điều khiển)
-        /* Luôn vẽ tấm MỚI NHẤT vừa về, bỏ tấm cũ đến trễ -> tay bấm thấy nhạy.
-           Không qua bộ giải mã video nên không có độ trễ mã hoá, không phụ thuộc khung mốc. */
+        /* Gói: [1B loại][2B số thứ tự][ảnh JPEG].
+           VẼ XONG thì BÁO LẠI số thứ tự — đây là thứ giữ cho server không đẩy nhanh hơn
+           mức máy này kham nổi. Không báo thì server cứ đẩy, khung dồn giữa đường,
+           mình xem toàn hình cũ (chính là cảm giác lag). */
+        var sq = (u8[1] << 8) | u8[2];
+        var payload = u8.subarray(3);
+        var acked = false;
+        function ackNow(){ if(acked) return; acked = true;
+          try{ if(fsWs && fsWs.readyState===1) fsWs.send(JSON.stringify({a:sq})); }catch(e){} }
         try{
-          var u3 = URL.createObjectURL(new Blob([body], {type:'image/jpeg'}));
+          var u3 = URL.createObjectURL(new Blob([payload], {type:'image/jpeg'}));
           var i3 = new Image();
-          i3.onload = function(){ if(!stopped) draw(i3); try{URL.revokeObjectURL(u3);}catch(e){} lastOk = perfNow();
-            if(!usePush){ usePush = true; } };
-          i3.onerror = function(){ try{URL.revokeObjectURL(u3);}catch(e){} };
+          i3.onload = function(){
+            if(!stopped) draw(i3);
+            try{URL.revokeObjectURL(u3);}catch(e){}
+            lastOk = perfNow(); if(!usePush) usePush = true;
+            ackNow();                                  // báo SAU khi vẽ xong -> phản hồi đúng thực tế
+          };
+          i3.onerror = function(){ try{URL.revokeObjectURL(u3);}catch(e){} ackNow(); };
           i3.src = u3;
-        }catch(e){}
+        }catch(e){ ackNow(); }
         return;
       }
       if(t === 0){                                          // ảnh tĩnh: thấy hình NGAY khi vừa vào
