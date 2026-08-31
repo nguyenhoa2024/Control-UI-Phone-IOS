@@ -1402,6 +1402,20 @@ Máy khách chậm (giả lập vẽ 120ms/tấm): hệ thống gửi thưa ra, 
 - Gỡ một cơ chế bảo vệ vì nó gây tác dụng phụ thì **phải thay bằng cơ chế khác ngay**,
   đừng để trống — mục 47 gỡ phanh băng thông mà không thay gì, mục này trả giá.
 
+### 49. Bỏ nút toàn màn hình trên iPhone (bấm không có tác dụng)
+
+**Báo lỗi:** "Bỏ luôn nút khi điều khiển qua link đi không tác dụng" (ảnh nút ⛶).
+
+iOS Safari KHÔNG cho phần tử thường vào toàn màn hình — chỉ video mới được.
+ không tồn tại trên iPhone, nên bấm nút
+không có gì xảy ra, người dùng tưởng hỏng.
+
+**Sửa:** kiểm tra trình duyệt có hỗ trợ thật không; không hỗ trợ thì  luôn nút.
+Máy tính và Android vẫn giữ nút vì ở đó nó chạy được. Ẩn đi cũng rộng thêm chỗ trên thanh nút.
+
+**BÀI HỌC:** thà bỏ hẳn một nút còn hơn để nó nằm đó mà bấm không ăn — người dùng sẽ
+nghĩ cả hệ thống hỏng. Tính năng phụ thuộc API trình duyệt thì phải KIỂM TRA trước khi hiện.
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.

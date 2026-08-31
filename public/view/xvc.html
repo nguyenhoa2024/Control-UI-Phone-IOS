@@ -472,10 +472,21 @@
   }
 
   // ==== Thanh công cụ ====
-  document.getElementById('fs').addEventListener('click', function(){
-    if(!document.fullscreenElement){ (document.documentElement.requestFullscreen||function(){})().catch&&document.documentElement.requestFullscreen().catch(function(){}); }
-    else if(document.exitFullscreen){ document.exitFullscreen().catch(function(){}); }
-  });
+  /* NÚT TOÀN MÀN HÌNH — chỉ hiện ở nơi nó THẬT SỰ chạy được.
+     iOS Safari KHÔNG cho phần tử thường vào toàn màn hình (chỉ video), nên trên iPhone
+     bấm nút này không có gì xảy ra — người dùng tưởng hỏng. Thà ẩn còn hơn để nút chết,
+     mà ẩn đi thì thanh nút cũng rộng thêm chỗ cho điện thoại. */
+  (function(){
+    var fsBtn = document.getElementById('fs');
+    if(!fsBtn) return;
+    var duocPhep = !!(document.documentElement.requestFullscreen && document.exitFullscreen)
+                && document.fullscreenEnabled !== false;
+    if(!duocPhep){ fsBtn.remove(); return; }
+    fsBtn.addEventListener('click', function(){
+      if(!document.fullscreenElement){ document.documentElement.requestFullscreen().catch(function(){}); }
+      else { document.exitFullscreen().catch(function(){}); }
+    });
+  })();
   document.getElementById('exit').addEventListener('click', function(){
     unloading=true; stopped=true;
     try{ if(ws) ws.close(); }catch(e){}
