@@ -1061,6 +1061,56 @@ nên chi phí thật bám theo SỐ Ô TRÊN MÀN HÌNH (~21), KHÔNG theo tổn
   cân nhắc 2–4 server cổng chia theo nhóm; đổi SQLite sang MySQL
   (`config.db.type` đã hỗ trợ sẵn qua biến `DB_TYPE`); Node chạy nhiều tiến trình hoặc viết lại bằng Go.
 
+### 42. Có nên dựng server ở VN cho nhanh không? — ĐO RA LÀ KHÔNG
+
+**Yêu cầu:** "có cách nào tối ưu cho domain, chạy server VN không để tối ưu tốc độ"
+
+#### Mạng đã HỒI PHỤC — mọi số liệu cũ về đường truyền đã lỗi thời
+Người dùng cho biết cáp quang quốc tế VN từng có sự cố. Nay đo lại:
+| | Lúc cáp hỏng | Bây giờ |
+|---|---|---|
+| Đường lên server | 1,7 Mbps | **23–35 Mbps** |
+| Tải về quốc tế | 2,8 Mbps | **256 Mbps** |
+| Qua đường hầm, 1 luồng | 48–530 KB/s | **1035 KB/s ổn định** |
+| Qua đường hầm, 8 luồng | — | **4,17 MB/s** |
+
+**4,17 MB/s ĐÚNG BẰNG toàn bộ năng lực đường lên (4,16 MB/s) -> đường hầm KHÔNG ăn mất gì.**
+
+#### Vì sao KHÔNG cần server VN
+Đo độ trễ đi-về:
+| Đích | Độ trễ |
+|---|---|
+| Cloudflare HKG (đang dùng) | **26 ms** |
+| Máy chủ trong nước (VNExpress, Bizfly) | 17 ms |
+
+Chênh **9 ms**. Dựng server VN chỉ tiết kiệm được chừng đó — không đáng.
+Con số "250 ms" tôi trích ở các mục trước là đo ĐÚNG LÚC CÁP ĐỨT, nay không còn đúng.
+Đáng chú ý: máy chủ trong nước (Bizfly) chỉ cho 21 Mbps, trong khi Cloudflare quốc tế cho 256 Mbps.
+
+#### Đã thử đổi giao thức đường hầm — không ăn thua
+| | 1 luồng | 8 luồng |
+|---|---|---|
+| QUIC (mặc định) | **1011 KB/s** | 2,86 MB/s |
+| HTTP2 | 948 KB/s | 2,92 MB/s |
+
+Chênh lệch nằm trong nhiễu. Giữ mặc định (QUIC) vì một luồng đơn mới là thứ khách dùng.
+Đã ghi chú vào `~/.cloudflared/config.yml` để lần sau khỏi thử lại.
+
+#### SỨC CHỨA THẬT bây giờ
+Đường hầm 4,17 MB/s, kết hợp H.264 đã làm ở mục 38–39:
+- **328 khách ngồi xem** cùng lúc (13 KB/giây mỗi người)
+- **66 khách đang thao tác** cùng lúc (64 KB/giây mỗi người)
+
+So với lúc cáp hỏng chỉ phục vụ nổi **1 khách**.
+
+#### BÀI HỌC
+- **Số đo về mạng có hạn sử dụng.** Toàn bộ kết luận "đường lên chỉ 1,7 Mbps, phải nâng gói"
+  ở các mục trước là ĐÚNG lúc đo nhưng SAI ngay khi cáp phục hồi. Trước khi khuyên ai đầu tư
+  hạ tầng, phải đo lại tại thời điểm đó.
+- Đừng suy ra "gần hơn thì nhanh hơn". Cloudflare Hồng Kông (26ms, 256 Mbps) NHANH HƠN
+  máy chủ đặt trong nước (17ms nhưng chỉ 21 Mbps). Vị trí địa lý không quyết định, chất lượng
+  kết nối và năng lực máy chủ mới quyết định.
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.
