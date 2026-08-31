@@ -1111,6 +1111,46 @@ So với lúc cáp hỏng chỉ phục vụ nổi **1 khách**.
   máy chủ đặt trong nước (17ms nhưng chỉ 21 Mbps). Vị trí địa lý không quyết định, chất lượng
   kết nối và năng lực máy chủ mới quyết định.
 
+### 43. Giao diện khách trên điện thoại: mất nút, kẹt phóng to
+
+**Báo lỗi:** "điều khiển qua Link của khách UI trên điện thoại đang lỗi mất các nút,
+và không thể zoom to nhỏ được, click vào nút về home 2 lần nó tự phóng to" (kèm ảnh chụp).
+
+#### MỘT lỗi gốc sinh ra CẢ BA triệu chứng
+1. Thanh nút `#bar` không đặt `touch-action`, mà **iOS Safari BỎ QUA `user-scalable=no`
+   từ iOS 10** — thẻ meta có sẵn nhưng vô tác dụng. Chạm 2 lần vào nút -> Safari phóng to trang.
+2. Phóng to xong, `#bar` dùng `position:fixed` nên văng ra ngoài vùng nhìn -> **MẤT NÚT**.
+3. Muốn thu lại phải chụm 2 ngón, nhưng chỗ duy nhất chạm tới được là canvas — vốn đặt
+   `touch-action:none` để chuyển chạm sang phone, nên chặn luôn cử chỉ chụm -> **KẸT CỨNG**.
+
+#### Đã sửa — hai lớp
+- **CSS**: `touch-action:manipulation` cho `#bar` và mọi nút trong đó. Đây là cách chuẩn:
+  tắt đúng cử chỉ chạm-2-lần-phóng-to, giữ nguyên chạm thường. Canvas GIỮ `touch-action:none`
+  để mọi ngón chạm vẫn gửi sang phone như cũ.
+- **JavaScript**: chặn thẳng — hai lần chạm cách nhau dưới 320ms trên thanh nút thì huỷ cú thứ hai.
+  Lớp này không phụ thuộc việc trình duyệt có tôn trọng CSS hay không.
+
+Kiểm chứng: cú chạm đầu không bị huỷ, cú thứ hai liền kề bị huỷ, 6/6 nút vẫn bấm bình thường,
+`touch-action` = manipulation ở thanh nút và none ở canvas.
+
+#### GIẢ THUYẾT SAI CỦA TÔI — đã đo và bác bỏ
+Tôi tính rằng thanh nút cần ~566px trong khi điện thoại chỉ 390px nên nút bị đẩy ra ngoài.
+Đo thật ở 320/375/390/430px thì **bản CŨ cũng hiện đủ 6 nút** — flexbox đã tự co tên máy lại
+(`min-width:0` + `text-overflow`). Phép tính của tôi sai vì bỏ qua khả năng co của flex.
+Phần thu gọn thanh nút cho màn hẹp vẫn giữ lại (vô hại, đỡ chật), nhưng KHÔNG phải nguyên nhân.
+
+#### CHƯA KIỂM CHỨNG ĐƯỢC
+Chrome ngầm **không mô phỏng** hành vi chạm-2-lần-phóng-to của Safari iOS: đo cả bản cũ lẫn
+bản mới đều ra "không phóng to". Nên không thể tái hiện lỗi tại chỗ.
+Việc xác nhận cuối cùng phải làm trên iPhone thật của người dùng.
+
+#### BÀI HỌC
+- `user-scalable=no` là **vô dụng trên iOS Safari** từ iOS 10. Muốn chặn chạm-2-lần-phóng-to
+  thì phải dùng `touch-action:manipulation`, không phải thẻ meta.
+- Đặt `touch-action:none` lên vùng chiếm gần hết màn hình sẽ **cướp mất lối thoát** của người
+  dùng khi trang lỡ bị phóng to. Luôn chừa một vùng còn nhận được cử chỉ chụm.
+- Tính tay bố cục flex rất dễ sai. Phải đo trên nhiều cỡ màn thật trước khi kết luận.
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.

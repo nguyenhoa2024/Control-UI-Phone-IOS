@@ -9,6 +9,12 @@
   :root{--bar:46px;--sat:env(safe-area-inset-top,0px);--sar:env(safe-area-inset-right,0px);--sal:env(safe-area-inset-left,0px);--top:calc(var(--bar) + var(--sat))}
   html,body{margin:0;height:100%;background:#000;color:#e5e7eb;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;overscroll-behavior:none}
   /* Thanh bar né notch/Dynamic Island (safe-area) */
+  /* iOS Safari BỎ QUA user-scalable=no từ iOS 10, nên thẻ meta không chặn được việc
+     chạm 2 lần làm phóng to trang. Phóng to xong thì thanh nút (position:fixed) văng ra
+     ngoài màn hình -> MẤT NÚT; mà muốn thu lại thì phải chụm 2 ngón, nhưng chỗ duy nhất
+     chạm tới được là canvas vốn đặt touch-action:none nên chặn luôn -> KẸT CỨNG.
+     touch-action:manipulation tắt đúng cử chỉ chạm-2-lần-phóng-to mà vẫn giữ chạm thường. */
+  #bar, #bar button, #bar .qsel, #bar .badge, #bar .name{touch-action:manipulation}
   #bar{position:fixed;top:0;left:0;right:0;height:var(--top);display:flex;align-items:center;justify-content:space-between;
        padding:var(--sat) calc(12px + var(--sar)) 0 calc(12px + var(--sal));background:rgba(10,14,25,.72);backdrop-filter:blur(8px);border-bottom:1px solid rgba(255,255,255,.08);z-index:10;font-size:13px}
   #bar .l{display:flex;align-items:center;gap:8px;min-width:0}
@@ -32,6 +38,25 @@
   .qsel button.active{background:#22d3ee;border-color:#22d3ee;color:#04212a;font-weight:600}
   /* Phone: thu gọn nút chất lượng thay vì ẩn (khách mạng yếu cần chọn "Mượt") */
   @media(max-width:520px){ .qsel button{padding:5px 7px;font-size:10px} #bar .name{max-width:26vw} #bar .r{gap:7px} }
+  /* MÀN HÌNH HẸP: thanh nút cũ cần ~566px trong khi điện thoại chỉ có 390px,
+     nên nhóm nút bên phải bị đẩy văng ra ngoài mép (mất nút Thoát, Toàn màn hình).
+     Thu gọn: tên ngắn lại, ẩn nhãn chế độ, nút nhỏ hơn, khe hẹp hơn. */
+  @media (max-width: 560px){
+    :root{--bar:44px}
+    #bar{padding-left:calc(8px + var(--sal));padding-right:calc(8px + var(--sar));font-size:12px}
+    #bar .name{max-width:22vw}
+    #bar .badge{display:none}
+    #bar .l{gap:6px}
+    #bar .r{gap:6px}
+    button.ic{width:34px;height:34px;font-size:15px}
+    button.ic svg{width:15px;height:15px}
+    .qsel{gap:2px}
+    .qsel button{padding:5px 7px;font-size:11px}
+  }
+  @media (max-width: 400px){
+    #bar .name{max-width:16vw}
+    .qsel button{padding:5px 5px;font-size:10px}
+  }
   #stage{position:fixed;inset:var(--top) 0 0 0;background:#000;touch-action:none}
   #cv{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
   #ov{position:fixed;inset:var(--top) 0 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;z-index:5;background:rgba(0,0,0,.6);pointer-events:none}
@@ -81,6 +106,37 @@
   var UNLOCK_HOME = CFG.unlockHome !== false; // link có cho bấm nút Home không (mặc định: cho)
   // Tài nguyên theo path RIÊNG từng máy -> cookie device-scoped, mở nhiều link cùng lúc không đè nhau.
   var BASE = '/view/' + encodeURIComponent(CFG.slug || '') + '/xscreen';
+
+  /* LỚP CHẶN THỨ HAI cho việc chạm-2-lần-phóng-to.
+     CSS touch-action:manipulation là cách chuẩn, nhưng vài bản iOS cũ vẫn phóng to.
+     Ở đây chặn thẳng: hai lần chạm cách nhau dưới 320ms trên thanh nút -> huỷ cú thứ hai.
+     Chỉ áp cho THANH NÚT; canvas giữ nguyên để mọi chạm vẫn gửi sang phone như cũ. */
+  (function noDoubleTapZoom(){
+    var bar = document.getElementById('bar');
+    if (!bar) return;
+    var last = 0;
+    bar.addEventListener('touchend', function(e){
+      var now = Date.now();
+      if (now - last < 320) { e.preventDefault(); }   // huỷ cú chạm thứ hai -> Safari không phóng to
+      last = now;
+    }, { passive: false });
+    // Nếu lỡ bị phóng to rồi thì cho phép thu lại: bỏ chặn cử chỉ trên thanh nút
+    ['gesturestart','gesturechange'].forEach(function(ev){
+      bar.addEventListener(ev, function(e){ e.preventDefault(); }, { passive: false });
+    });
+  })();
+
+  /* Màn hẹp -> nhãn chất lượng rút ngắn cho vừa thanh nút. */
+  (function fitBar(){
+    function apply(){
+      var narrow = window.innerWidth <= 560;
+      document.querySelectorAll('#qsel button').forEach(function(b){
+        if(!b.dataset.full) b.dataset.full = b.textContent;
+        b.textContent = narrow ? ({smooth:'Mượt',balanced:'CB',hd:'Nét'}[b.dataset.q] || b.dataset.full) : b.dataset.full;
+      });
+    }
+    apply(); window.addEventListener('resize', apply); window.addEventListener('orientationchange', apply);
+  })();
 
   var cv = document.getElementById('cv');
   var ctx = cv.getContext('2d', { alpha:false });
