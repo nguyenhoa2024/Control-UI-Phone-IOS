@@ -54,8 +54,10 @@
     .qsel button{padding:5px 7px;font-size:11px}
   }
   @media (max-width: 400px){
-    #bar .name{max-width:16vw}
-    .qsel button{padding:5px 5px;font-size:10px}
+    #bar .name{max-width:14vw}
+    .qsel button{padding:5px 4px;font-size:10px}
+    button.ic{width:31px;height:31px}
+    #bar .r{gap:4px}
   }
   #stage{position:fixed;inset:var(--top) 0 0 0;background:#000;touch-action:none}
   #cv{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
@@ -76,6 +78,8 @@
       <button data-q="balanced" class="active">Cân bằng</button>
       <button data-q="hd">Nét</button>
     </span>
+    <button class="ic" id="pgL" title="Trang trước — vuốt sang phải" style="display:none">‹</button>
+    <button class="ic" id="pgR" title="Trang sau — vuốt sang trái" style="display:none">›</button>
     <button class="ic" id="home" title="Home — về màn hình chính" style="display:none">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>
     </button>
@@ -407,6 +411,37 @@
       if(!whRaf){ whRaf=true; requestAnimationFrame(function(){ whRaf=false; var d=whAccum, nn=whN; whAccum=0; if(!d||!nn) return;
         wsSend({ mode:'wheel', x:nn.nx, y:nn.ny, norm:true, deltaY:d, rotateQuarter:0, enabled:true, natural:true, brakeEnabled:false, stepPx:48, coalesceMs:60, amp:0.18, durBaseMs:50, releaseDelayMs:120, brakeReversePx:5 }); }); }
     }, {passive:false});
+    /* ==== CHUYỂN TRANG MÀN HÌNH CHÍNH ====
+       Vuốt ngang một đoạn dài giữa màn hình — đúng như ngón tay thật lướt đổi trang.
+       Gửi từng chặng nhỏ (10 bước) thay vì nhảy thẳng, để phone nhận ra là VUỐT chứ không
+       phải chạm rồi nhấc; nhảy thẳng thì iOS thường bỏ qua.
+       Dùng ngón số 27 để không đụng các ngón 1..26 mà tay người dùng đang chạm. */
+    var swBusy = false;
+    function pageSwipe(dir){            // dir = -1: sang trang sau · +1: về trang trước
+      if(swBusy || !wsReady) return;
+      swBusy = true;
+      var y = 0.55, x0 = dir < 0 ? 0.85 : 0.15, x1 = dir < 0 ? 0.15 : 0.85, F = 27, STEP = 10, i = 0;
+      wsSend({ mode:'norm-touch-down', x:x0, y:y, norm:true, finger:F });
+      var t = setInterval(function(){
+        i++;
+        if(i < STEP){ wsSend({ mode:'norm-touch-move', x:x0+(x1-x0)*(i/STEP), y:y, norm:true, finger:F }); return; }
+        clearInterval(t);
+        wsSend({ mode:'norm-touch-move', x:x1, y:y, norm:true, finger:F });
+        setTimeout(function(){ wsSend({ mode:'norm-touch-up', x:x1, y:y, norm:true, finger:F }); swBusy = false; }, 40);
+      }, 22);
+    }
+    (function(){
+      var bL = document.getElementById('pgL'), bR = document.getElementById('pgR');
+      if(bL){ bL.style.display=''; bL.addEventListener('click', function(){ pageSwipe(1); }); }
+      if(bR){ bR.style.display=''; bR.addEventListener('click', function(){ pageSwipe(-1); }); }
+      // Phím mũi tên cũng đổi trang (tiện khi khách xem trên máy tính)
+      document.addEventListener('keydown', function(e){
+        if(e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+        if(e.key === 'ArrowRight'){ e.preventDefault(); pageSwipe(-1); }
+        else if(e.key === 'ArrowLeft'){ e.preventDefault(); pageSwipe(1); }
+      });
+    })();
+
     // Nút Home — CHỈ khi link cho phép (unlock_home). Không cho -> ẩn nút + chuột phải KHÔNG về Home.
     if(UNLOCK_HOME){
       cv.addEventListener('contextmenu', function(e){ e.preventDefault(); goHome(); }); // chuột phải = về Home (giống XXTouch)

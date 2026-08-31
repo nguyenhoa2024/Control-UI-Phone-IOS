@@ -1316,6 +1316,48 @@ Client chỉ việc vẽ thứ nhận được -> sửa một đường không �
 - Ngưỡng điều tiết phải đặt theo CỠ DỮ LIỆU THẬT. Đặt 64KB cho tấm ảnh 60KB nghĩa là
   phanh gần như thường trực — mà nhìn mã thì không thấy gì sai.
 
+### 47. Ba mức nét về đúng bản cũ + nút chuyển trang cho link khách
+
+**Yêu cầu:** "các chế độ Mượt, CB, Nét vẫn chưa chuẩn như trước, tối ưu lại phần này" ·
+"Thêm nút qua phải + qua trái gần nút home, có chức năng lướt chuyển tab trên phone"
+
+#### LỖI: mức khách chọn bị hệ thống đè lên (do tôi)
+Hai nguyên nhân cộng lại:
+1. **Giá trị lệch bản cũ.** Bản cũ: Mượt 0.32/0.50 · CB 0.50/0.70 · Nét 0.80/1.00.
+   Thang tôi làm: Mượt 0.38/0.52 · CB 0.48/0.65 · Nét 0.80/1.00 -> nhìn khác đi.
+2. **Quy tắc băng thông đè lên lựa chọn.** Tôi đặt "ngốn quá 700 KB/s thì hạ bậc",
+   nên khách bấm **Nét** xong bị tụt thẳng về mức 1 (đo được) — bấm Nét mà không ra Nét.
+
+#### Sửa
+- Thang 6 bậc, trong đó **ba bậc khách bấm ĐÚNG BẰNG bản cũ**, xen giữa là bậc lùi:
+  `0.25/0.38 · [0.32/0.50 = MƯỢT] · 0.40/0.60 · [0.50/0.70 = CÂN BẰNG] · 0.64/0.85 · [0.80/1.00 = NÉT]`
+- **Mức khách chọn là TRẦN, không phải gợi ý.** Chỉ hạ khi THẬT SỰ GIẬT (nhịp hình thấp),
+  hạ tối đa 2 bậc, và tự trả về mức đã chọn ngay khi mạng khá lên.
+  Bỏ hẳn quy tắc hạ-theo-băng-thông.
+
+Kiểm chứng — cỡ ảnh nhận được so với tham chiếu lấy thẳng từ phone:
+| Mức | Tham chiếu | Nhận được | Lệch |
+|---|---|---|---|
+| Mượt | 28 KB | 28 KB | **0%** |
+| Cân bằng | 69 KB | 69 KB | **0%** |
+| Nét | 189 KB | 189 KB | **0%** |
+
+#### Nút chuyển trang (‹ ›) cạnh nút Home
+Vuốt ngang giữa màn hình theo 10 chặng nhỏ — nhảy thẳng thì iOS coi là chạm-rồi-nhấc
+chứ không phải vuốt, nên không đổi trang. Dùng ngón số 27 để không đụng ngón 1..26
+mà tay khách đang chạm. Phím mũi tên trái/phải cũng đổi trang (tiện khi xem trên máy tính).
+Chỉ hiện khi link CHO ĐIỀU KHIỂN.
+
+Kiểm chứng: bấm qua phải -> màn đổi · bấm qua trái -> màn đổi.
+Bố cục 8 nút vừa hết ở 375/390/430px, không tràn ngang.
+
+#### BÀI HỌC
+- **Đừng để cơ chế tự động ghi đè lựa chọn tường minh của người dùng.** Tự chỉnh chỉ nên
+  can thiệp khi có SỰ CỐ THẬT (giật), không phải khi thấy "tốn nhiều quá".
+  Người dùng bấm Nét là họ chấp nhận tốn — quyết định đó là của họ.
+- Khi thay một thang giá trị người dùng đã quen mắt, phải giữ ĐÚNG các mốc cũ.
+  Lệch 20% là đủ để họ nhận ra "không còn như trước".
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.

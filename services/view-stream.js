@@ -93,14 +93,19 @@ const QMAP_CTL  = { muot: 'c-muot', can: 'c-can', net: 'c-net' };
    hỏi–đáp qua đường hầm. Đo thật qua tên miền: 546–632ms độ trễ, chỉ 7–10 hình/giây.
    Ở đây server tự ĐẨY ảnh xuống ngay khi có -> bỏ hẳn chặng hỏi, ảnh chỉ đi MỘT CHIỀU.
    Kèm: bỏ khung không đổi (màn tĩnh = 0 byte) và tự chỉnh độ nét theo tốc độ thật đo được. */
+/* Ba mức khách bấm phải ĐÚNG BẰNG bản cũ, vì người dùng đã quen mắt với chúng:
+     Mượt 0.32/0.50 · Cân bằng 0.50/0.70 · Nét 0.80/1.00
+   Xen giữa là các bậc lùi, chỉ dùng khi mạng thật sự không tải nổi. */
 const JQ = [
-  { c: '0.30', z: '0.40' },   // 0 — mạng yếu
-  { c: '0.38', z: '0.52' },   // 1
-  { c: '0.48', z: '0.65' },   // 2 — mặc định
-  { c: '0.62', z: '0.80' },   // 3
-  { c: '0.80', z: '1.00' },   // 4 — mạng khoẻ
+  { c: '0.25', z: '0.38' },   // 0 — bậc lùi dưới Mượt
+  { c: '0.32', z: '0.50' },   // 1 = MƯỢT      (đúng bản cũ)
+  { c: '0.40', z: '0.60' },   // 2 — bậc lùi dưới Cân bằng
+  { c: '0.50', z: '0.70' },   // 3 = CÂN BẰNG  (đúng bản cũ)
+  { c: '0.64', z: '0.85' },   // 4 — bậc lùi dưới Nét
+  { c: '0.80', z: '1.00' },   // 5 = NÉT       (đúng bản cũ)
 ];
-const JMAP = { muot: 1, can: 2, net: 4 };
+const JMAP = { muot: 1, can: 3, net: 5 };
+const J_DROP_MAX = 2;         // chỉ được lùi tối đa 2 bậc so với mức khách chọn
 /* Ngưỡng hàng đợi phải LỚN HƠN vài tấm ảnh, nếu không thì một tấm 60KB đã gần chạm ngưỡng
    64KB -> phanh liên tục, kẹt ở 12–13 hình/giây (đã đo). Để 3–4 tấm bay cùng lúc là đủ
    lấp đường truyền mà vẫn không dồn ứ quá lâu. */
@@ -110,10 +115,13 @@ const J_ADAPT = 1500;
 
 function attachJpeg(ws, ctx, d, ip, ua, qual) {
   /* Mức khách chọn chỉ là ĐIỂM KHỞI ĐẦU — vẫn cho tự chỉnh theo mạng thật.
-     Chỉ khi khách BẤM NÚT đổi mức thì mới khoá lại theo ý họ (manual).
      Không làm vậy thì mạng yếu sẽ kẹt ở mức nặng rồi giật, mà không tự hạ được. */
-  let lvl = JMAP[qual] != null ? JMAP[qual] : 2;
-  let manual = false;
+  /* Mức khách chọn là TRẦN, không phải gợi ý. Bản trước tôi cho hệ thống tự hạ khi thấy
+     ngốn quá 700 KB/s — nên khách bấm "Nét" xong bị tụt thẳng về mức 1, nhìn không ra Nét.
+     Nay: chỉ hạ khi THẬT SỰ GIẬT (nhịp hình thấp), hạ tối đa 2 bậc, và hồi lại ngay khi
+     mạng khá lên. Khách chọn gì thì mặc định thấy đúng cái đó. */
+  let pick = JMAP[qual] != null ? JMAP[qual] : JMAP.can;
+  let lvl = pick;
   let alive = true, lastHash = '', lanes = 0;
   let sentN = 0, sentBy = 0, adaptAt = Date.now();
 
@@ -139,11 +147,12 @@ function attachJpeg(ws, ctx, d, ip, ua, qual) {
     const now = Date.now(), dt = (now - adaptAt) / 1000;
     if (dt < J_ADAPT / 1000) return;
     const fps = sentN / dt;
-    if (!manual && sentN >= 6) {
-      const kb = sentBy / 1024 / dt;
-      // Hạ khi giật HOẶC khi ngốn quá nhiều đường truyền (đường lên còn phải chia cho người khác)
-      if ((fps < J_FPS_LOW || kb > 700) && lvl > 0) { lvl--; lastHash = ''; try { ws.send(JSON.stringify({ lvl })); } catch (_) {} }
-      else if (fps > J_FPS_HIGH && kb < 450 && lvl < JQ.length - 1) { lvl++; lastHash = ''; try { ws.send(JSON.stringify({ lvl })); } catch (_) {} }
+    if (sentN >= 5) {
+      const san = Math.max(0, pick - J_DROP_MAX);        // sàn: không lùi quá 2 bậc
+      const truoc = lvl;
+      if (fps < J_FPS_LOW && lvl > san) lvl--;            // đang giật -> lùi một bậc
+      else if (fps > J_FPS_HIGH && lvl < pick) lvl++;     // đỡ rồi -> trả về mức khách chọn
+      if (lvl !== truoc) { lastHash = ''; try { ws.send(JSON.stringify({ lvl, pick })); } catch (_) {} }
     }
     sentN = 0; sentBy = 0; adaptAt = now;
   }
@@ -176,7 +185,7 @@ function attachJpeg(ws, ctx, d, ip, ua, qual) {
   ws.on('close', close); ws.on('error', close);
   ws.on('message', (m) => {
     try { const j = JSON.parse(String(m).slice(0, 200));
-      if (j && j.q && JMAP[j.q] != null) { lvl = JMAP[j.q]; manual = true; lastHash = ''; } } catch (_) {}
+      if (j && j.q && JMAP[j.q] != null) { pick = JMAP[j.q]; lvl = pick; lastHash = ''; } } catch (_) {}
   });
 }
 
