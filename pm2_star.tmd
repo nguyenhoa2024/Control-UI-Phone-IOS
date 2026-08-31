@@ -1,0 +1,70 @@
+========================================================
+ VIEW CONTROL GATEWAY — LỆNH PM2 (chạy thủ công)
+========================================================
+ Mở PowerShell (hoặc CMD), rồi copy từng lệnh cần dùng để chạy.
+ * Nếu gõ 'pm2' báo "not found" -> thay 'pm2' bằng 'npx pm2' trong MỌI lệnh.
+
+--------------------------------------------------------
+ A) BẬT TỪ ĐẦU (khi PM2 trống, mất hết process như bị lần trước)
+    Chạy lần lượt 1 -> 2 -> 3
+--------------------------------------------------------
+
+# 0) Vào thư mục app
+cd C:\view_control_phone
+
+# 1) BẬT APP (View Control Gateway) — đã bật watch: tự reload khi sửa code backend
+pm2 start ecosystem.config.js
+
+# 2) BẬT TUNNEL Cloudflare (mở public https://view.clonesnew.com)
+pm2 start "C:\NODEJS\WEB-CONFIG\cloudflared.exe" --name cf-catvnc --interpreter none --cwd "C:\NODEJS\WEB-CONFIG" -- tunnel --config "C:\Users\PCs\.cloudflared\config.yml" run catvnc
+
+# 3) LƯU danh sách -> lần sau PM2 daemon khởi động lại sẽ TỰ bật cả 2 (rất quan trọng)
+pm2 save
+
+
+--------------------------------------------------------
+ B) THAO TÁC KHI ĐÃ CHẠY
+--------------------------------------------------------
+
+# Xem trạng thái tất cả process
+pm2 list
+
+# Khởi động lại APP (sau khi sửa file database/*.js, hoặc cần reload thủ công)
+pm2 restart catvnc-gateway
+
+# Khởi động lại TUNNEL (khi public bị lỗi 530 / không vào được view.clonesnew.com)
+pm2 restart cf-catvnc
+
+# Xem log APP realtime (nhấn Ctrl + C để thoát)
+pm2 logs catvnc-gateway
+
+# Xem log lỗi APP
+pm2 logs catvnc-gateway --err
+
+# Dừng / Xóa (nếu cần)
+pm2 stop catvnc-gateway
+pm2 delete catvnc-gateway
+
+
+--------------------------------------------------------
+ C) KIỂM TRA NHANH SAU KHI BẬT
+--------------------------------------------------------
+# Local  (máy chủ):  http://127.0.0.1:8000/admin      -> phải mở được
+# Public (khách):    https://view.clonesnew.com        -> phải mở được (nếu 530 = tunnel chưa lên, đợi ~10s hoặc restart cf-catvnc)
+
+
+--------------------------------------------------------
+ D) (TÙY CHỌN) TỰ CHẠY KHI KHỞI ĐỘNG WINDOWS
+--------------------------------------------------------
+# Chạy 1 lần để tạo dịch vụ tự khởi động:
+pm2 startup
+# -> PM2 sẽ in ra 1 lệnh, copy chạy lệnh đó, rồi lưu lại:
+pm2 save
+
+========================================================
+ GHI CHÚ
+ - App chạy cổng 8000 (xem PORT trong file .env).
+ - Không sửa file trong thư mục 'database' khi đang chạy watch (dễ restart loop);
+   sửa xong file database/*.js thì chạy: pm2 restart catvnc-gateway
+ - Tunnel BẮT BUỘC trỏ tới 127.0.0.1 (không dùng localhost) — đã set trong config.yml.
+========================================================

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="vi" data-bs-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Live Screen</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+<style>
+  body{background:radial-gradient(900px 500px at 50% -10%,#0e7490aa,transparent),#0b1020;color:#e5e7eb;min-height:100vh;min-height:100dvh}
+  .glass{background:rgba(255,255,255,.06);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.12)}
+  /* dvh + safe-area: không nhảy layout/không lọt notch trên Safari iOS */
+  .gate{min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;
+    padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+  .card-gate{width:min(94vw,380px);border-radius:20px;padding:26px}
+  .dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:6px}
+  .on{background:#22c55e;box-shadow:0 0 8px #22c55e}.off{background:#64748b}
+  .form-control{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.14);color:#fff}
+</style>
+</head>
+<body>
+
+<!-- Cổng đăng nhập -->
+<div class="gate" id="gate">
+  <div class="glass card-gate text-center">
+    <i class="bi bi-phone-vibrate fs-1 text-info"></i>
+    <h4 id="devName" class="mt-2 mb-1">Đang tải...</h4>
+    <div class="mb-3"><span id="devDot" class="dot off"></span><span id="devStatus" class="small text-secondary">—</span></div>
+    <div id="pwBox" class="mb-2 d-none">
+      <input id="pw" type="password" class="form-control text-center mb-2" placeholder="Nhập mật khẩu" autocomplete="current-password">
+    </div>
+    <div id="err" class="text-danger small mb-2 d-none"></div>
+    <button id="viewBtn" class="btn btn-info w-100 fw-semibold"><i class="bi bi-play-fill"></i> XEM</button>
+    <div class="small text-secondary mt-3">Kết nối được mã hóa qua Gateway.</div>
+  </div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const slug = location.pathname.split('/').filter(Boolean).pop();
+const linkToken = new URLSearchParams(location.search).get('t') || '';
+const autoKey = new URLSearchParams(location.search).get('k') || ''; // link mã hóa -> vào thẳng không cần pass
+let deviceInfo = null;
+
+function showErr(m){ const e=$('#err'); e.textContent=m; e.classList.remove('d-none'); }
+function clearErr(){ $('#err').classList.add('d-none'); }
+
+async function loadInfo(){
+  try{
+    const r = await fetch(`/api/view/${encodeURIComponent(slug)}/info` + (linkToken?`?t=${encodeURIComponent(linkToken)}`:''), {credentials:'same-origin'});
+    const d = await r.json();
+    if(!d.ok){ $('#devName').textContent='Không khả dụng'; showErr(d.error||'Thiết bị không tồn tại'); $('#viewBtn').disabled=true; return; }
+    deviceInfo = d.device;
+    $('#devName').textContent = d.device.name;
+    $('#devDot').className = 'dot ' + (d.device.online?'on':'off');
+    $('#devStatus').textContent = d.device.online?'Online':'Offline';
+    if(d.device.require_password) $('#pwBox').classList.remove('d-none');
+    if(d.device.link_valid===false){ showErr('Link đã hết hạn hoặc không hợp lệ.'); $('#viewBtn').disabled=true; }
+    // Loại VNC cũ đã ngừng hỗ trợ (hệ thống chuyển sang View Control)
+    if(d.device.screen_type && d.device.screen_type !== 'xxxviewcontrol'){
+      showErr('Thiết bị này dùng chế độ cũ (VNC) đã ngừng hỗ trợ. Vui lòng chuyển sang View Control.');
+      $('#viewBtn').disabled=true;
+    }
+  }catch(e){ showErr('Lỗi tải thông tin.'); }
+}
+
+async function doAuth(){
+  clearErr();
+  const btn = $('#viewBtn'); const orig = btn.innerHTML;
+  btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Đang vào…';
+  const restore = () => { btn.disabled = false; btn.innerHTML = orig; };
+  try{
+    const r = await fetch(`/api/view/${encodeURIComponent(slug)}/auth`, {
+      method:'POST', credentials:'same-origin',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ password: $('#pw').value, t: linkToken, k: autoKey })
+    });
+    const d = await r.json();
+    if(!d.ok){ showErr(d.error||'Không thể xem'); restore(); return; }
+    // Thiết bị View Control: vào viewer riêng, GIỮ slug trên URL để dễ quản lý.
+    if(deviceInfo && deviceInfo.screen_type === 'xxxviewcontrol'){ location.href = '/view/' + encodeURIComponent(slug) + '/xscreen/'; return; }
+    showErr('Thiết bị này không hỗ trợ xem. Vui lòng dùng chế độ View Control.');
+    restore();
+  }catch(e){ showErr('Lỗi kết nối.'); restore(); }
+}
+
+$('#viewBtn').addEventListener('click', doAuth);
+$('#pw').addEventListener('keydown', (e)=>{ if(e.key==='Enter') doAuth(); });
+// Link mã hóa (?k=): tự vào, không hiện ô mật khẩu.
+loadInfo().then(function(){ if(autoKey && !$('#viewBtn').disabled){ $('#pwBox').classList.add('d-none'); doAuth(); } });
+</script>
+</body>
+</html>

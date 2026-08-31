@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="vi" data-bs-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Live Screen</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+<style>
+  body{background:radial-gradient(900px 500px at 50% -10%,#0e7490aa,transparent),#0b1020;color:#e5e7eb;min-height:100vh}
+  .glass{background:rgba(255,255,255,.06);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.12)}
+  .gate{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
+  .card-gate{width:min(94vw,380px);border-radius:20px;padding:26px}
+  #screen{position:fixed;inset:0;background:#000;display:none}
+  #screen .bar{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:rgba(0,0,0,.55);z-index:10;backdrop-filter:blur(6px)}
+  #vnc{position:absolute;inset:0;top:0}
+  /* Màn hình điện thoại độ phân giải cao thường bị thu nhỏ -> dùng nội suy chất lượng cao cho nét & mượt */
+  #vnc canvas{image-rendering:auto}
+  .vnc-loading{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;z-index:5;background:rgba(0,0,0,.65)}
+  .qsel .btn.active{background:#22d3ee;color:#04212a;border-color:#22d3ee;font-weight:600}
+  @media (max-width:480px){ .qsel{display:none} }
+  .dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:6px}
+  .on{background:#22c55e;box-shadow:0 0 8px #22c55e}.off{background:#64748b}
+  .form-control{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.14);color:#fff}
+</style>
+</head>
+<body>
+
+<!-- Cổng đăng nhập -->
+<div class="gate" id="gate">
+  <div class="glass card-gate text-center">
+    <i class="bi bi-phone-vibrate fs-1 text-info"></i>
+    <h4 id="devName" class="mt-2 mb-1">Đang tải...</h4>
+    <div class="mb-3"><span id="devDot" class="dot off"></span><span id="devStatus" class="small text-secondary">—</span></div>
+    <div id="pwBox" class="mb-2 d-none">
+      <input id="pw" type="password" class="form-control text-center mb-2" placeholder="Nhập mật khẩu" autocomplete="current-password">
+    </div>
+    <div id="err" class="text-danger small mb-2 d-none"></div>
+    <button id="viewBtn" class="btn btn-info w-100 fw-semibold"><i class="bi bi-play-fill"></i> XEM</button>
+    <div class="small text-secondary mt-3">Kết nối được mã hóa qua Gateway.</div>
+  </div>
+</div>
+
+<!-- Màn hình VNC -->
+<div id="screen">
+  <div class="bar">
+    <span class="small"><span id="liveDot" class="dot on"></span><span id="liveName"></span></span>
+    <span class="small text-secondary" id="liveInfo">Đang kết nối…</span>
+    <span class="qsel btn-group btn-group-sm" role="group" title="Chất lượng">
+      <button class="btn btn-sm btn-outline-light" data-q="net">Mượt</button>
+      <button class="btn btn-sm btn-outline-light" data-q="balanced">Cân bằng</button>
+      <button class="btn btn-sm btn-outline-light" data-q="hd">Nét</button>
+    </span>
+    <span>
+      <button id="fsBtn" class="btn btn-sm btn-outline-light" title="Toàn màn hình"><i class="bi bi-arrows-fullscreen"></i></button>
+      <button id="exitBtn" class="btn btn-sm btn-outline-light" title="Thoát"><i class="bi bi-x-lg"></i></button>
+    </span>
+  </div>
+  <div id="vncLoading" class="vnc-loading"><div class="spinner-border text-info"></div><div class="small mt-2 text-secondary">Đang tải màn hình…</div></div>
+  <div id="vnc"></div>
+</div>
+
+<script type="module">
+import RFB from '/novnc/core/rfb.js';
+
+const $ = (s) => document.querySelector(s);
+const slug = location.pathname.split('/').filter(Boolean).pop();
+const linkToken = new URLSearchParams(location.search).get('t') || '';
+let rfb = null, deviceInfo = null, lastSess = null;
+let manualExit = false, reconnects = 0;
+const MAX_RECONNECT = 6;
+
+// Chế độ chất lượng (giảm lag / nét). q=qualityLevel, c=compressionLevel
+const QMODES = {
+  net:      { q: 5, c: 6 },  // Mượt: khung nhỏ, ưu tiên giảm delay khi mạng yếu
+  balanced: { q: 8, c: 2 },  // Cân bằng: nét tốt + độ trễ thấp (mặc định)
+  hd:       { q: 9, c: 1 },  // Nét: chất lượng cao nhất (cần mạng khoẻ)
+};
+let qmode = 'balanced';
+try { qmode = localStorage.getItem('vnc_qmode') || 'balanced'; } catch(e) {}
+function applyQuality(){
+  const m = QMODES[qmode] || QMODES.balanced;
+  if (rfb) { rfb.qualityLevel = m.q; rfb.compressionLevel = m.c; }
+  document.querySelectorAll('.qsel [data-q]').forEach(b =>
+    b.classList.toggle('active', b.dataset.q === qmode));
+}
+function setQmode(m){
+  qmode = m; try { localStorage.setItem('vnc_qmode', m); } catch(e){}
+  applyQuality();
+}
+
+function showErr(m){ const e=$('#err'); e.textContent=m; e.classList.remove('d-none'); }
+function clearErr(){ $('#err').classList.add('d-none'); }
+
+async function loadInfo(){
+  try{
+    const r = await fetch(`/api/view/${encodeURIComponent(slug)}/info` + (linkToken?`?t=${encodeURIComponent(linkToken)}`:''), {credentials:'same-origin'});
+    const d = await r.json();
+    if(!d.ok){ $('#devName').textContent='Không khả dụng'; showErr(d.error||'Thiết bị không tồn tại'); $('#viewBtn').disabled=true; return; }
+    deviceInfo = d.device;
+    $('#devName').textContent = d.device.name;
+    $('#devDot').className = 'dot ' + (d.device.online?'on':'off');
+    $('#devStatus').textContent = d.device.online?'Online':'Offline';
+    if(d.device.require_password) $('#pwBox').classList.remove('d-none');
+    if(d.device.link_valid===false){ showErr('Link đã hết hạn hoặc không hợp lệ.'); $('#viewBtn').disabled=true; }
+  }catch(e){ showErr('Lỗi tải thông tin.'); }
+}
+
+async function doAuth(){
+  clearErr();
+  $('#viewBtn').disabled = true;
+  try{
+    const r = await fetch(`/api/view/${encodeURIComponent(slug)}/auth`, {
+      method:'POST', credentials:'same-origin',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ password: $('#pw').value, t: linkToken })
+    });
+    const d = await r.json();
+    if(!d.ok){ showErr(d.error||'Không thể xem'); $('#viewBtn').disabled=false; return; }
+    // Thiết bị View Control: vào viewer riêng, GIỮ slug trên URL để dễ quản lý (biết đang xem máy nào)
+    if(deviceInfo && deviceInfo.screen_type === 'xxxviewcontrol'){ location.href = '/view/' + encodeURIComponent(slug) + '/xscreen/'; return; }
+    manualExit = false; reconnects = 0; lastSess = d;
+    $('#gate').style.display='none';
+    $('#screen').style.display='block';
+    $('#liveName').textContent = deviceInfo ? deviceInfo.name : '';
+    connectVNC();
+  }catch(e){ showErr('Lỗi kết nối.'); $('#viewBtn').disabled=false; }
+}
+
+function disposeRfb(){
+  try{ if(rfb){ rfb.disconnect(); } }catch(e){}
+  rfb = null;
+  const v = $('#vnc'); if(v) v.innerHTML=''; // tránh leak canvas cũ
+}
+
+function connectVNC(){
+  disposeRfb();
+  $('#vncLoading').style.display='flex';
+  $('#liveDot').className='dot off';
+  $('#liveInfo').textContent = reconnects ? `Đang kết nối lại (${reconnects})…` : 'Đang kết nối…';
+  const scheme = location.protocol==='https:'?'wss':'ws';
+  const url = `${scheme}://${location.host}${lastSess.ws_path}`; // token qua cookie HttpOnly
+  rfb = new RFB($('#vnc'), url);
+  rfb.viewOnly = !!lastSess.view_only;
+  rfb.scaleViewport = true;
+  rfb.resizeSession = false;
+  rfb.background = '#000';
+  rfb.showDotCursor = false;
+  rfb.clipViewport = false;  // luôn scale vừa khung, giữ đúng tỉ lệ
+  applyQuality();            // áp chất lượng theo chế độ đã chọn
+  rfb.addEventListener('connect', ()=>{
+    reconnects = 0;
+    $('#vncLoading').style.display='none';
+    $('#liveDot').className='dot on';
+    $('#liveInfo').textContent='Đã kết nối';
+  });
+  rfb.addEventListener('disconnect', ()=>{
+    $('#liveDot').className='dot off';
+    if(manualExit) return;
+    if(reconnects < MAX_RECONNECT){
+      reconnects++;
+      $('#liveInfo').textContent=`Mất kết nối — thử lại (${reconnects}/${MAX_RECONNECT})…`;
+      $('#vncLoading').style.display='flex';
+      setTimeout(()=>{ if(!manualExit) connectVNC(); }, 1500);
+    } else {
+      $('#liveInfo').textContent='Đã ngắt kết nối';
+      setTimeout(exit, 1000);
+    }
+  });
+  rfb.addEventListener('securityfailure', ()=>{ manualExit=true; $('#liveInfo').textContent='Phiên hết hạn'; setTimeout(exit,1000); });
+}
+
+function exit(){
+  manualExit = true;
+  disposeRfb();
+  fetch(`/api/view/${encodeURIComponent(slug)}/logout`, {method:'POST', credentials:'same-origin'}).catch(()=>{});
+  if(document.fullscreenElement){ document.exitFullscreen().catch(()=>{}); }
+  $('#screen').style.display='none';
+  $('#gate').style.display='flex';
+  $('#viewBtn').disabled=false;
+  $('#pw').value='';
+}
+
+function toggleFullscreen(){
+  const el = $('#screen');
+  if(!document.fullscreenElement){ el.requestFullscreen && el.requestFullscreen().catch(()=>{}); }
+  else { document.exitFullscreen && document.exitFullscreen().catch(()=>{}); }
+}
+
+$('#viewBtn').addEventListener('click', doAuth);
+$('#pw').addEventListener('keydown', (e)=>{ if(e.key==='Enter') doAuth(); });
+$('#exitBtn').addEventListener('click', exit);
+$('#fsBtn').addEventListener('click', toggleFullscreen);
+document.querySelectorAll('.qsel [data-q]').forEach(b =>
+  b.addEventListener('click', ()=> setQmode(b.dataset.q)));
+applyQuality(); // đánh dấu nút đang chọn ngay từ đầu
+window.addEventListener('beforeunload', ()=>{ manualExit=true; disposeRfb(); });
+loadInfo();
+</script>
+</body>
+</html>

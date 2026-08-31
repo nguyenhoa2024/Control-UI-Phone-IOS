@@ -1,0 +1,42 @@
+{
+  "name": "catvnc-gateway",
+  "version": "1.0.0",
+  "description": "Hệ thống Web Live Screen (CatVNC Gateway) - quản lý & chia sẻ màn hình iPhone Jailbreak an toàn",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "init-db": "node scripts/init-db.js",
+    "copy-novnc": "node scripts/copy-novnc.js",
+    "postinstall": "node scripts/copy-novnc.js",
+    "backup": "node scripts/backup.js",
+    "restore": "node scripts/restore.js"
+  },
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "@novnc/novnc": "^1.4.0",
+    "bcryptjs": "^2.4.3",
+    "better-sqlite3": "^11.3.0",
+    "compression": "^1.8.1",
+    "cookie-parser": "^1.4.6",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "express-rate-limit": "^7.4.0",
+    "ffmpeg-static": "^5.3.0",
+    "helmet": "^7.1.0",
+    "javascript-obfuscator": "^5.4.7",
+    "jsonwebtoken": "^9.0.2",
+    "mysql2": "^3.11.0",
+    "socket.io": "^4.7.5",
+    "terser": "^5.49.0",
+    "uuid": "^10.0.0",
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.3"
+  }
+}

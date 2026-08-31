@@ -1,0 +1,580 @@
+# PROMPT XÂY DỰNG HỆ THỐNG WEB LIVE SCREEN (CATVNC GATEWAY) CHUYÊN NGHIỆP
+
+## MỤC TIÊU
+
+Xây dựng hệ thống Website quản lý và chia sẻ màn hình iPhone Jailbreak (CatVNC) cho khách hàng.
+
+Khách chỉ cần mở Website bằng điện thoại hoặc máy tính → nhập mật khẩu → xem đúng thiết bị được cấp.
+
+**Tuyệt đối không cho khách biết:**
+
+* IP thật của iPhone
+* Port VNC
+* Password VNC
+* Mạng nội bộ
+
+Toàn bộ hệ thống phải chạy trên **Windows 10/11**, sau này có thể chuyển sang Ubuntu mà không cần sửa code.
+
+---
+
+# KIẾN TRÚC HỆ THỐNG
+
+```text
+iPhone Jailbreak
+      │
+   CatVNC (RFB)
+      │
+      ▼
+ websockify (RFB → WebSocket)
+      │
+      ▼
+ NodeJS Gateway
+      │
+      ▼
+ noVNC
+      │
+      ▼
+ Website
+      │
+      ▼
+ Browser khách
+```
+
+**Lưu ý kỹ thuật:**
+
+* Browser KHÔNG BAO GIỜ kết nối trực tiếp đến CatVNC.
+* Browser chỉ kết nối tới NodeJS Gateway.
+* NodeJS Gateway quản lý xác thực, phân quyền và định tuyến.
+* websockify chuyển đổi giao thức VNC (RFB) sang WebSocket cho noVNC.
+
+---
+
+# CÔNG NGHỆ
+
+Backend
+
+* NodeJS LTS
+* Express
+* Socket.IO
+* ws
+* JWT
+* bcrypt
+* Helmet
+* express-rate-limit
+* SQLite (mặc định)
+* Hỗ trợ MySQL
+
+Frontend
+
+* Bootstrap 5
+* HTML5
+* JavaScript
+* noVNC
+* Responsive
+* Dark Mode
+* Glass UI
+
+Windows
+
+* PM2
+* NSSM (chạy service nếu cần)
+
+Ubuntu (tương lai)
+
+* PM2
+* Nginx
+* Docker
+* Docker Compose
+
+---
+
+# DASHBOARD ADMIN
+
+Menu
+
+* Dashboard
+* Thiết bị
+* Khách hàng
+* Live Screen
+* Viewer
+* Nhật ký
+* API
+* Cài đặt
+* Tài khoản
+
+---
+
+# DASHBOARD
+
+Hiển thị Realtime
+
+* Tổng thiết bị
+* Online
+* Offline
+* Viewer đang xem
+* CPU
+* RAM
+* Uptime
+* Ping
+* FPS
+* Bitrate
+* Lượt xem hôm nay
+* Lượt xem tuần
+* Lượt xem tháng
+
+Tự cập nhật bằng Socket.IO.
+
+---
+
+# QUẢN LÝ THIẾT BỊ
+
+Danh sách hiển thị
+
+* ID
+* Tên máy
+* Model
+* iOS
+* IP nội bộ
+* Port VNC
+* Password VNC (chỉ Admin thấy)
+* Website Password
+* Tên khách
+* Viewer hiện tại
+* Online / Offline
+* Ping
+* FPS
+* Bitrate
+* Ghi chú
+
+Thao tác
+
+* Thêm
+* Sửa
+* Xóa
+* Test kết nối
+* Restart Gateway
+* Copy Link
+* Đổi Password
+* Random Password
+* Kick Viewer
+* Disable
+* Enable
+
+---
+
+# PASSWORD
+
+## Website Password
+
+Khách sử dụng để đăng nhập.
+
+Lưu bằng bcrypt.
+
+Không lưu Plain Text.
+
+---
+
+## Password VNC
+
+Chỉ Server sử dụng.
+
+Không gửi xuống Browser.
+
+Không trả qua API.
+
+Mã hóa AES-256 trong Database.
+
+---
+
+# LINK KHÁCH
+
+Ví dụ
+
+https://domain.com/view/iphone01
+
+hoặc
+
+https://domain.com/view?id=iphone01
+
+---
+
+# TRANG KHÁCH
+
+Hiển thị
+
+Logo
+
+Tên máy
+
+Online / Offline
+
+Ô nhập Password
+
+Nút XEM
+
+Nếu Password đúng
+
+↓
+
+Load noVNC
+
+Nếu sai
+
+↓
+
+Thông báo lỗi
+
+Không hiển thị
+
+IP
+
+Port
+
+Password VNC
+
+---
+
+# VIEW MODE
+
+Có Setting
+
+* View Only
+* Full Control (nếu sau này hỗ trợ)
+
+Mặc định
+
+View Only.
+
+---
+
+# SESSION
+
+Sau khi Login
+
+Tạo
+
+* JWT
+* Session
+* Cookie HttpOnly
+
+Có thời gian hết hạn.
+
+Hết hạn tự Logout.
+
+---
+
+# LINK HẾT HẠN
+
+Có thể tạo
+
+* 30 phút
+* 1 giờ
+* 6 giờ
+* 12 giờ
+* 24 giờ
+* 3 ngày
+* 7 ngày
+* Vĩnh viễn
+
+Có thể hủy bất cứ lúc nào.
+
+---
+
+# GIỚI HẠN NGƯỜI XEM
+
+Thiết lập
+
+* 1 Viewer
+* 2 Viewer
+* 5 Viewer
+* Unlimited
+
+Nếu vượt
+
+↓
+
+Thông báo
+
+"Thiết bị đang có người xem."
+
+---
+
+# QUẢN LÝ KHÁCH
+
+Mỗi khách có
+
+* Tên
+* SĐT (tùy chọn)
+* Ghi chú
+* Danh sách thiết bị được xem
+* Ngày tạo
+* Ngày hết hạn
+
+---
+
+# HẾT HẠN TỰ ĐỘNG
+
+Ví dụ
+
+Khách A
+
+Được xem
+
+Máy 01
+
+Hết hạn
+
+20/07/2026 15:30
+
+Đến thời gian
+
+↓
+
+Tự khóa
+
+↓
+
+Kick Viewer
+
+↓
+
+Xóa Session
+
+↓
+
+Không cần đổi Password.
+
+---
+
+# KICK VIEWER
+
+Admin có thể
+
+Kick Viewer
+
+Kick All
+
+Force Logout
+
+Không cần Restart Server.
+
+---
+
+# RANDOM PASSWORD
+
+Một nút
+
+Random Password
+
+↓
+
+Server sinh Password mạnh
+
+Ví dụ
+
+H8kLm29QaP
+
+↓
+
+Hash
+
+↓
+
+Lưu Database
+
+↓
+
+Kick Viewer
+
+↓
+
+Huỷ Session
+
+↓
+
+Huỷ JWT
+
+↓
+
+Khách cũ mất quyền xem ngay.
+
+---
+
+# ĐỔI PASSWORD
+
+POST
+
+/api/device/change-password
+
+Sau khi đổi
+
+* Hash Password
+* Huỷ Session
+* Huỷ JWT
+* Đóng WebSocket
+* Kick Viewer
+* Realtime
+
+Khách cũ lập tức mất quyền.
+
+---
+
+# API
+
+POST /api/device/add
+
+POST /api/device/update
+
+POST /api/device/delete
+
+GET /api/device/list
+
+GET /api/device/status
+
+POST /api/device/change-password
+
+POST /api/device/random-password
+
+POST /api/device/kick
+
+POST /api/device/kick-all
+
+POST /api/device/reset-session
+
+POST /api/device/create-link
+
+POST /api/device/disable
+
+POST /api/device/enable
+
+GET /api/log/list
+
+---
+
+# LOG
+
+Lưu đầy đủ
+
+* Login thành công
+* Login thất bại
+* Viewer Connected
+* Viewer Disconnected
+* Kick Viewer
+* Kick All
+* Đổi Password
+* Random Password
+* Hết hạn Link
+* Hết hạn Khách
+* Online
+* Offline
+* Reconnect
+
+---
+
+# TỰ ĐỘNG KIỂM TRA
+
+Mỗi 5 giây
+
+Kiểm tra CatVNC
+
+Nếu mất
+
+↓
+
+Offline
+
+Nếu có lại
+
+↓
+
+Online
+
+Hiển thị Realtime.
+
+---
+
+# GIAO DIỆN
+
+Admin
+
+* Glass UI
+* Dark Mode
+* Responsive
+* Không reload trang
+* Socket.IO Realtime
+* Animation nhẹ
+* Chuyên nghiệp
+* Tối ưu cho Desktop và Mobile
+
+---
+
+# THƯ MỤC DỰ ÁN
+
+* config/
+* routes/
+* controllers/
+* middleware/
+* websocket/
+* services/
+* database/
+* public/
+* novnc/
+* logs/
+* uploads/
+* backups/
+* scripts/
+
+---
+
+# FILE CẤU HÌNH
+
+.env
+
+Hỗ trợ cấu hình
+
+* Domain
+* HTTPS
+* JWT Secret
+* AES Key
+* Database
+* Port
+* Session Timeout
+* Link Timeout
+
+Không hardcode.
+
+---
+
+# BẢO MẬT
+
+* HTTPS
+* JWT
+* HttpOnly Cookie
+* bcrypt
+* AES-256
+* Helmet
+* Rate Limit
+* CSRF Protection
+* Input Validation
+* XSS Protection
+* SQL Injection Protection
+
+---
+
+# YÊU CẦU CODE
+
+* Code sạch, module hóa.
+* Dễ bảo trì.
+* Có comment.
+* Không hardcode.
+* Hỗ trợ Windows trước, Ubuntu sau.
+* Có README hướng dẫn cài đặt.
+* Có script khởi động.
+* Có Backup/Restore Database.
+* Có xử lý lỗi và ghi log đầy đủ.
+
+---
+
+# MỤC TIÊU CUỐI CÙNG
+
+Xây dựng một hệ thống **ổn định, bảo mật, dễ mở rộng**, quản lý khoảng **20 iPhone Jailbreak**. Mỗi khách chỉ xem **đúng thiết bị được cấp**, phải nhập mật khẩu mới xem được. Khách **không bao giờ** biết IP, Port hoặc Password VNC của thiết bị. Hệ thống phải hỗ trợ đổi mật khẩu, hủy phiên, tạo link có thời hạn và ngắt quyền truy cập của khách cũ ngay lập tức mà không cần khởi động lại server.

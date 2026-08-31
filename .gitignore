@@ -1,0 +1,22 @@
+# Thư viện — cài lại bằng npm install
+node_modules/
+
+# BÍ MẬT — tuyệt đối không đưa lên kho mã
+.env
+*.pem
+*.key
+*.cert
+.cloudflared/
+
+# Dữ liệu chạy thật
+database/*.db
+database/*.db-wal
+database/*.db-shm
+backups/
+logs/
+*.log
+
+# Tạm
+.DS_Store
+Thumbs.db
+*.tmp.js

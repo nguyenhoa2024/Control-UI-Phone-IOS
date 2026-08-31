@@ -1,0 +1,49 @@
+{
+  "names": [
+    "FB_REG_ACCOUNT",
+    "FB_GET_COOKIE",
+    "LINE",
+    "AEON",
+    "AEON 2"
+  ],
+  "map": {
+    "8": "AEON 2",
+    "10": "LINE",
+    "13": "LINE",
+    "14": "LINE",
+    "18": "LINE",
+    "20": "LINE",
+    "21": "LINE",
+    "22": "LINE",
+    "23": "LINE",
+    "24": "LINE",
+    "25": "LINE",
+    "26": "LINE",
+    "27": "LINE",
+    "29": "LINE",
+    "30": "LINE",
+    "31": "LINE",
+    "32": "FB_REG_ACCOUNT",
+    "33": "FB_GET_COOKIE",
+    "34": "FB_GET_COOKIE",
+    "35": "FB_GET_COOKIE",
+    "36": "FB_REG_ACCOUNT",
+    "37": "FB_REG_ACCOUNT",
+    "38": "AEON",
+    "39": "AEON",
+    "40": "AEON",
+    "41": "AEON",
+    "42": "AEON",
+    "43": "AEON",
+    "44": "AEON 2",
+    "45": "AEON 2",
+    "46": "AEON 2",
+    "47": "AEON 2",
+    "48": "AEON 2"
+  },
+  "deviceNames": {
+    "38": "Reg_AEON_2.228",
+    "39": "Reg_AEON_1_2.226"
+  },
+  "updated_at": 1787818722213
+}

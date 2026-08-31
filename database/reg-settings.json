@@ -1,0 +1,21 @@
+{
+  "regAccount": true,
+  "methods": [
+    {
+      "key": "mail",
+      "label": "Gmail",
+      "enabled": true
+    },
+    {
+      "key": "hotmail",
+      "label": "Hotmail",
+      "enabled": false
+    },
+    {
+      "key": "phone",
+      "label": "Phone",
+      "enabled": false
+    }
+  ],
+  "updated_at": 1787218819601
+}

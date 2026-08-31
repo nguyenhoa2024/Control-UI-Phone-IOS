@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="vi" data-bs-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>View Control Gateway · Admin</title>
+<script>try{document.documentElement.setAttribute('data-bs-theme',localStorage.getItem('admin_theme')||'light');}catch(e){}</script>
+<script>
+/* Chống soi F12/DevTools (deterrent, không đụng logic app) */
+document.addEventListener('keydown',function(e){var k=e.keyCode||e.which;
+  if(k===123||(e.ctrlKey&&e.shiftKey&&(k===73||k===74||k===67))||(e.ctrlKey&&(k===85||k===83))){e.preventDefault();e.stopPropagation();return false;}},true);
+document.addEventListener('contextmenu',function(e){e.preventDefault();},false);
+</script>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.0.18/index.css" rel="stylesheet">
+<link href="/static/css/admin.css?v=176" rel="stylesheet">
+<link href="/static/css/stripe.css?v=35" rel="stylesheet">
+</head>
+<body>
+
+<!-- ============ MÀN HÌNH ĐĂNG NHẬP ============ -->
+<div id="loginView" class="login-wrap d-none">
+  <form id="loginForm" class="glass p-4 rounded-4" style="width:min(92vw,380px)">
+    <div class="text-center mb-3">
+      <i class="bi bi-shield-lock fs-1 text-info"></i>
+      <h4 class="mt-2 mb-0">View Control Gateway</h4>
+      <small class="text-secondary">Đăng nhập quản trị</small>
+    </div>
+    <div class="mb-3">
+      <label class="form-label">Tên đăng nhập</label>
+      <input id="loginUser" class="form-control" autocomplete="username" required>
+    </div>
+    <div class="mb-3">
+      <label class="form-label">Mật khẩu</label>
+      <input id="loginPass" type="password" class="form-control" autocomplete="current-password" required>
+    </div>
+    <div id="loginErr" class="text-danger small mb-2 d-none"></div>
+    <button class="btn btn-info w-100 fw-semibold">Đăng nhập</button>
+  </form>
+</div>
+
+<!-- ============ GIAO DIỆN CHÍNH ============ -->
+<div id="appView" class="d-none">
+  <div class="d-flex">
+    <!-- Sidebar -->
+    <aside class="sidebar glass">
+      <div class="brand" id="brandHome" style="cursor:pointer" title="Về Dashboard"><i class="bi bi-broadcast text-info"></i> <span>View Control</span></div>
+      <nav class="nav flex-column" id="menu">
+        <a class="nav-link active" data-page="dashboard" title="Dashboard"><i class="bi bi-speedometer2"></i> <span class="nav-txt">Dashboard</span></a>
+        <a class="nav-link" data-page="devices" title="Thiết bị"><i class="bi bi-phone"></i> <span class="nav-txt">Thiết bị</span></a>
+        <a class="nav-link" data-page="controlall" title="Control All"><i class="bi bi-grid-3x3-gap"></i> <span class="nav-txt">Control All</span></a>
+        <a class="nav-link" data-page="live" title="Live Screen"><i class="bi bi-display"></i> <span class="nav-txt">Live Screen</span></a>
+        <a class="nav-link" data-page="customers" title="Khách hàng"><i class="bi bi-people"></i> <span class="nav-txt">Khách hàng</span></a>
+        <a class="nav-link" data-page="viewer" title="Viewer"><i class="bi bi-eye"></i> <span class="nav-txt">Viewer</span></a>
+        <a class="nav-link" data-page="logs" title="Nhật ký"><i class="bi bi-journal-text"></i> <span class="nav-txt">Nhật ký</span></a>
+        <a class="nav-link" data-page="regsetting" title="Setting REG"><i class="bi bi-shield-check"></i> <span class="nav-txt">Setting REG</span></a>
+        <a class="nav-link" data-page="luafiles" title="Lua Files"><i class="bi bi-code-square"></i> <span class="nav-txt">Lua Files</span></a>
+        <a class="nav-link" data-page="api" title="API Documentation"><i class="bi bi-file-earmark-code"></i> <span class="nav-txt">API Documentation</span></a>
+        <a class="nav-link" data-page="account" title="Tài khoản"><i class="bi bi-person-circle"></i> <span class="nav-txt">Tài khoản</span></a>
+        <a class="nav-link" data-page="settings" title="Cài đặt"><i class="bi bi-gear"></i> <span class="nav-txt">Cài đặt</span></a>
+      </nav>
+      <button id="logoutBtn" class="btn btn-outline-danger btn-sm mt-auto m-3" title="Đăng xuất"><i class="bi bi-box-arrow-right"></i> <span class="nav-txt">Đăng xuất</span></button>
+    </aside>
+
+    <!-- Main -->
+    <main class="main flex-grow-1">
+      <div class="topbar glass d-flex align-items-center gap-3">
+        <button id="menuToggle" class="btn btn-sm btn-outline-secondary d-md-none"><i class="bi bi-list"></i></button>
+        <button id="sideToggle" class="btn btn-sm btn-outline-secondary d-none d-md-inline-flex" title="Ẩn / hiện menu"><i class="bi bi-list"></i></button>
+        <h5 id="pageTitle" class="m-0">Dashboard</h5>
+        <span id="pageExtra"></span>
+        <button id="globalSearch" class="s-search-btn ms-auto" title="Tìm kiếm (Ctrl+K)">
+          <i class="bi bi-search"></i><span class="s-search-txt">Tìm kiếm…</span><kbd class="s-kbd">Ctrl K</kbd>
+        </button>
+        <div class="d-flex align-items-center gap-2">
+          <span id="connDot" class="dot dot-off" title="Realtime"></span>
+          <span class="small text-secondary" id="whoami">—</span>
+          <button id="themeToggle" class="btn btn-sm btn-outline-secondary" title="Sáng / Tối" aria-label="Đổi giao diện">🌙</button>
+        </div>
+      </div>
+
+      <div id="content" class="p-3"></div>
+    </main>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast-container position-fixed bottom-0 end-0 p-3" id="toasts"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/static/js/apidocs.js?v=38"></script>
+<script src="/static/js/synccontrol.js?v=67"></script>
+<script src="/static/js/admin.js?v=189"></script>
+</body>
+</html>

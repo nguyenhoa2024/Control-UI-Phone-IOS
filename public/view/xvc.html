@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="vi" data-bs-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Live Screen</title>
+<style>
+  *{box-sizing:border-box}
+  :root{--bar:46px;--sat:env(safe-area-inset-top,0px);--sar:env(safe-area-inset-right,0px);--sal:env(safe-area-inset-left,0px);--top:calc(var(--bar) + var(--sat))}
+  html,body{margin:0;height:100%;background:#000;color:#e5e7eb;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;overscroll-behavior:none}
+  /* Thanh bar né notch/Dynamic Island (safe-area) */
+  #bar{position:fixed;top:0;left:0;right:0;height:var(--top);display:flex;align-items:center;justify-content:space-between;
+       padding:var(--sat) calc(12px + var(--sar)) 0 calc(12px + var(--sal));background:rgba(10,14,25,.72);backdrop-filter:blur(8px);border-bottom:1px solid rgba(255,255,255,.08);z-index:10;font-size:13px}
+  #bar .l{display:flex;align-items:center;gap:8px;min-width:0}
+  #bar .name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40vw}
+  .dot{width:9px;height:9px;border-radius:50%;background:#64748b;flex:none}
+  .dot.on{background:#22c55e;box-shadow:0 0 8px #22c55e}
+  .dot.off{background:#ef4444}
+  #bar .r{display:flex;align-items:center;gap:9px}
+  .badge{font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid rgba(255,255,255,.14);color:#cbd5e1;white-space:nowrap}
+  .badge.ctrl{border-color:#22d3ee55;color:#67e8f9;background:#0e749022}
+  .badge.view{border-color:#f59e0b55;color:#fbbf24;background:#78350f22}
+  /* Nút to hơn cho dễ chạm (Apple HIG ~44px) */
+  button.ic{appearance:none;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:#e5e7eb;
+            width:38px;height:38px;border-radius:9px;cursor:pointer;font-size:17px;line-height:1;display:flex;align-items:center;justify-content:center;flex:none}
+  button.ic:hover{background:rgba(255,255,255,.14)}
+  button.ic.flash{background:#22d3ee;color:#04212a;border-color:#22d3ee}
+  button.ic svg{display:block;width:17px;height:17px}
+  #exit{margin-left:2px}
+  .qsel{display:flex;gap:3px}
+  .qsel button{font-size:11px;padding:5px 9px;border-radius:6px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);color:#cbd5e1;cursor:pointer}
+  .qsel button.active{background:#22d3ee;border-color:#22d3ee;color:#04212a;font-weight:600}
+  /* Phone: thu gọn nút chất lượng thay vì ẩn (khách mạng yếu cần chọn "Mượt") */
+  @media(max-width:520px){ .qsel button{padding:5px 7px;font-size:10px} #bar .name{max-width:26vw} #bar .r{gap:7px} }
+  #stage{position:fixed;inset:var(--top) 0 0 0;background:#000;touch-action:none}
+  #cv{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+  #ov{position:fixed;inset:var(--top) 0 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;z-index:5;background:rgba(0,0,0,.6);pointer-events:none}
+  #ov.hide{display:none}
+  .spin{width:34px;height:34px;border:3px solid rgba(255,255,255,.2);border-top-color:#22d3ee;border-radius:50%;animation:sp 1s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  #ov .msg{font-size:13px;color:#94a3b8}
+</style>
+</head>
+<body>
+<div id="bar">
+  <div class="l"><span id="dot" class="dot"></span><span id="name" class="name">—</span>
+    <span id="mode" class="badge">—</span></div>
+  <div class="r">
+    <span class="qsel" id="qsel">
+      <button data-q="smooth">Mượt</button>
+      <button data-q="balanced" class="active">Cân bằng</button>
+      <button data-q="hd">Nét</button>
+    </span>
+    <button class="ic" id="home" title="Home — về màn hình chính" style="display:none">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>
+    </button>
+    <button class="ic" id="fs" title="Toàn màn hình">⛶</button>
+    <button class="ic" id="exit" title="Thoát">✕</button>
+  </div>
+</div>
+<div id="stage"><canvas id="cv"></canvas></div>
+<div id="ov"><div class="spin"></div><div class="msg" id="ovmsg">Đang tải màn hình…</div></div>
+
+<script>
+(function(){
+  "use strict";
+  // ==== Chống soi (F12/DevTools) — chặn phím tắt + menu mặc định ====
+  document.addEventListener('keydown', function(e){
+    var k = e.keyCode || e.which;
+    if (k === 123 ||                                             // F12
+        (e.ctrlKey && e.shiftKey && (k===73||k===74||k===67)) || // Ctrl+Shift+I / J / C
+        (e.ctrlKey && (k===85||k===83))) {                       // Ctrl+U (view-source) / Ctrl+S
+      e.preventDefault(); e.stopPropagation(); return false;
+    }
+  }, true);
+  document.addEventListener('contextmenu', function(e){ e.preventDefault(); }, false); // canvas tự xử chuột phải = Home
+
+  // ==== Cấu hình bơm từ server ====
+  var CFG = window.__XVC__ || { name:"Thiết bị", viewOnly:true };
+  var VIEW_ONLY = !!CFG.viewOnly;
+  var UNLOCK_HOME = CFG.unlockHome !== false; // link có cho bấm nút Home không (mặc định: cho)
+  // Tài nguyên theo path RIÊNG từng máy -> cookie device-scoped, mở nhiều link cùng lúc không đè nhau.
+  var BASE = '/view/' + encodeURIComponent(CFG.slug || '') + '/xscreen';
+
+  var cv = document.getElementById('cv');
+  var ctx = cv.getContext('2d', { alpha:false });
+  var ov = document.getElementById('ov'), ovmsg = document.getElementById('ovmsg');
+  var dotEl = document.getElementById('dot'), modeEl = document.getElementById('mode');
+  document.getElementById('name').textContent = CFG.name;
+  modeEl.textContent = VIEW_ONLY ? 'Chỉ xem' : 'Điều khiển';
+  modeEl.className = 'badge ' + (VIEW_ONLY ? 'view' : 'ctrl');
+
+  // ==== Chất lượng snapshot ====
+  // c = mức nén JPG (thấp = nhẹ/mượt), z = hạ độ phân giải (thấp = nhẹ), n = số ảnh tải song song (giấu độ trễ mạng)
+  var QMODES = { smooth:{c:0.32,z:0.5,n:6}, balanced:{c:0.5,z:0.7,n:5}, hd:{c:0.8,z:1,n:3} };
+  var qmode = 'balanced';
+  try { qmode = localStorage.getItem('xvc_q') || 'balanced'; } catch(e){}
+  function applyQ(){ document.querySelectorAll('#qsel button').forEach(function(b){ b.classList.toggle('active', b.dataset.q===qmode); }); }
+  document.querySelectorAll('#qsel button').forEach(function(b){
+    b.addEventListener('click', function(){ qmode=b.dataset.q; try{localStorage.setItem('xvc_q',qmode);}catch(e){} applyQ(); });
+  });
+  applyQ();
+
+  // ==== Vòng lặp SNAPSHOT (khung hình = ảnh JPG) ====
+  var dpr = Math.min(window.devicePixelRatio||1, 2);
+  var box = { x:0, y:0, w:0, h:0 };   // vùng vẽ ảnh (CSS px) để map toạ độ chạm
+  var imgW=0, imgH=0, firstFrame=false, stopped=false, snapTimer=null;
+
+  function fitCanvas(){
+    var r = cv.getBoundingClientRect();
+    cv.width = Math.max(1, Math.round(r.width*dpr));
+    cv.height = Math.max(1, Math.round(r.height*dpr));
+  }
+  window.addEventListener('resize', fitCanvas);
+  fitCanvas();
+
+  function draw(img){
+    // Nhận cả 3 loại: <img> (ảnh rời), ImageBitmap (ảnh tĩnh đầu tiên), VideoFrame (H.264)
+    imgW = img.naturalWidth || img.displayWidth || img.codedWidth || img.width;
+    imgH = img.naturalHeight || img.displayHeight || img.codedHeight || img.height;
+    var r = cv.getBoundingClientRect();
+    var cw = r.width, ch = r.height;
+    var scale = Math.min(cw/imgW, ch/imgH);
+    var dw = imgW*scale, dh = imgH*scale;
+    var dx = (cw-dw)/2, dy = (ch-dh)/2;
+    box = { x:dx, y:dy, w:dw, h:dh };
+    ctx.fillStyle = '#000'; ctx.fillRect(0,0,cv.width,cv.height);
+    ctx.drawImage(img, dx*dpr, dy*dpr, dw*dpr, dh*dpr);
+    if(!firstFrame){ firstFrame=true; ov.classList.add('hide'); dotEl.className='dot on'; }
+  }
+
+  // Tải SONG SONG nhiều ảnh (giấu độ trễ mạng), luôn vẽ ảnh MỚI nhất, bỏ ảnh cũ đến trễ -> mượt hơn hẳn.
+  function perfNow(){ return (window.performance && performance.now) ? performance.now() : Date.now(); }
+  var seq=0, drawn=0, inflight=0, lastOk=0, errStreak=0, checking=false, kicked=false;
+  var useH264=false;                                        // true khi luồng H.264 đã chạy -> ngừng kéo ảnh rời
+
+  // Bị ĐÁ RA (đổi mật khẩu/hết phiên) -> KHÔNG treo, chuyển về trang nhập mật khẩu.
+  function goLogin(){
+    if(kicked) return; kicked=true; stopped=true;
+    try{ if(ws) ws.close(); }catch(e){}
+    try{ ov.classList.remove('hide'); if(ovmsg) ovmsg.textContent='Phiên xem đã kết thúc — chuyển về đăng nhập…'; }catch(e){}
+    setTimeout(function(){ location.replace('/view/'+encodeURIComponent(CFG.slug||'')); }, 900);
+  }
+  // Khi snapshot lỗi liên tục: kiểm tra thật bằng fetch. 401/403 = bị đá -> về login; lỗi mạng thì bỏ qua.
+  function checkSession(){
+    if(checking || kicked) return; checking=true;
+    fetch(BASE+'/snapshot?ext=jpg&compress=0.3&zoom=0.5&t='+Date.now(), {credentials:'same-origin', cache:'no-store'})
+      .then(function(r){ checking=false; if(r.status===401||r.status===403){ goLogin(); } else { errStreak=0; } })
+      .catch(function(){ checking=false; }); // rớt mạng -> giữ nguyên, không đá ra oan
+  }
+
+  function fetchFrame(){
+    if(stopped) return;
+    var q = QMODES[qmode] || QMODES.balanced;
+    var my = ++seq;
+    var img = new Image();
+    try{ img.decoding='async'; }catch(e){}
+    img.onload = function(){
+      inflight--; errStreak=0;
+      if(!stopped && my>drawn){ drawn=my; lastOk=perfNow(); try{ draw(img); }catch(e){} }
+      pump();
+    };
+    img.onerror = function(){ inflight--; errStreak++; if(perfNow()-lastOk>1500) dotEl.className='dot off'; if(errStreak>=3) checkSession(); setTimeout(pump,250); };
+    img.src = BASE+'/snapshot?ext=jpg&compress='+q.c+'&zoom='+q.z+'&t='+Date.now()+'.'+my;
+    inflight++;
+  }
+  function pump(){
+    if(stopped || useH264) return;              // đang có luồng H.264 -> khỏi kéo ảnh rời song song
+    var q = QMODES[qmode] || QMODES.balanced;
+    while(inflight < (q.n||2)) fetchFrame();
+  }
+
+  /* ==== LUỒNG H.264 (nhẹ hơn ảnh rời khoảng 21 lần) ====
+     Ảnh JPG nén mỗi khung độc lập nên khung nào cũng tốn đủ tiền: đo thật 16 KB/khung,
+     ~200 KB/s — mà đường lên của server chỉ ~220 KB/s, tức VỪA ĐỦ MỘT khách.
+     H.264 chỉ mã hoá phần KHÁC NHAU giữa hai khung: 0,77 KB/khung, ~15 KB/s, PSNR 64 dB
+     (mắt thường không phân biệt được). Nhờ vậy hơn 10 khách xem cùng lúc vẫn mượt.
+     Trình duyệt không có WebCodecs -> tự quay về cách cũ, không ai bị mất hình. */
+  var fsWs=null, dec=null, needKey=true, vts=0, fsRetry=0;
+  function decoderNew(){
+    try{
+      dec = new VideoDecoder({
+        output: function(frame){ try{ if(!stopped) draw(frame); } catch(e){} finally { try{frame.close();}catch(e){} } },
+        error: function(){ try{ dec.close(); }catch(e){} dec=null; needKey=true; }
+      });
+      // avc1.42C01F = Constrained Baseline 3.1 — đúng thứ ffmpeg bên server xuất ra
+      dec.configure({ codec:'avc1.42C01F', optimizeForLatency:true });
+      needKey = true; return true;
+    }catch(e){ dec=null; return false; }
+  }
+  function h264Start(){
+    if(stopped || kicked) return;
+    if(typeof VideoDecoder === 'undefined') return;        // trình duyệt cũ -> giữ ảnh rời
+    var sch = location.protocol==='https:' ? 'wss' : 'ws';
+    try{ fsWs = new WebSocket(sch+'://'+location.host+BASE+'-fs'); }catch(e){ return; }
+    fsWs.binaryType = 'arraybuffer';
+    fsWs.onopen = function(){ fsRetry = 0; };
+    fsWs.onmessage = function(ev){
+      if(stopped) return;
+      var u8 = new Uint8Array(ev.data); if(!u8.length) return;
+      var t = u8[0], body = u8.subarray(1);
+      if(t === 0){                                          // ảnh tĩnh: thấy hình NGAY khi vừa vào
+        try{
+          createImageBitmap(new Blob([body], {type:'image/jpeg'}))
+            .then(function(bm){ if(!stopped && !firstFrame) draw(bm); try{bm.close();}catch(e){} })
+            .catch(function(){});
+        }catch(e){}
+        return;
+      }
+      if(!dec && !decoderNew()) return;
+      var key = (t === 1);
+      if(needKey){ if(!key) return; needKey = false; }       // chưa có khung mốc thì khung thường vô nghĩa
+      if(!useH264){ useH264 = true; try{ var qs=document.getElementById('qsel'); if(qs) qs.style.display='none'; }catch(e){} }
+      lastOk = perfNow();
+      try{
+        dec.decode(new EncodedVideoChunk({ type: key?'key':'delta', timestamp: (vts += 40000), data: body }));
+      }catch(e){ needKey = true; }
+    };
+    fsWs.onerror = function(){};
+    fsWs.onclose = function(){
+      fsWs = null; if(dec){ try{dec.close();}catch(e){} dec=null; } needKey = true;
+      if(stopped || kicked) return;
+      useH264 = false;
+      pump();                                               // rơi về ảnh rời ngay, không để khách mất hình
+      fsRetry++;
+      if(fsRetry <= 6) setTimeout(h264Start, Math.min(800*fsRetry, 5000));
+    };
+  }
+  h264Start();
+  pump();                                                   // chạy song song lúc đầu; H.264 lên là tự dừng
+
+  // ==== ĐIỀU KHIỂN qua WebSocket "RC" (chỉ khi được phép) ====
+  var ws=null, wsReady=false, heartIv=null, reconnectT=null, unloading=false;
+
+  function wsSend(o){ if(ws && wsReady){ try{ ws.send(JSON.stringify(o)); }catch(e){} } }
+
+  function spawnThenConnect(){
+    // Khởi động dịch vụ màn trên máy rồi mới mở WS (server ép đúng filename an toàn)
+    fetch(BASE+'/daemon_spawn', {method:'POST', credentials:'same-origin',
+      headers:{'Content-Type':'application/json'}, body:'{}'})
+      .catch(function(){})
+      .finally(function(){ setTimeout(connectWS, 600); });
+  }
+
+  function connectWS(){
+    if(unloading) return;
+    if(ws && (ws.readyState===0 || ws.readyState===1)) return;
+    var scheme = location.protocol==='https:' ? 'wss' : 'ws';
+    try { ws = new WebSocket(scheme+'://'+location.host+BASE+'-ws', 'RC'); }
+    catch(e){ scheduleReconnect(); return; }
+    ws.onopen = function(){
+      wsReady = true;
+      if(heartIv) clearInterval(heartIv);
+      heartIv = setInterval(function(){ wsSend({mode:'heart'}); }, 5000);
+    };
+    ws.onmessage = function(ev){
+      var m; try{ m=JSON.parse(ev.data); }catch(e){ return; }
+      if(m && m.mode==='heart') wsSend({mode:'heart'});  // đáp nhịp tim
+    };
+    ws.onclose = function(){ wsReady=false; if(heartIv){clearInterval(heartIv);heartIv=null;} releaseAll(); if(!unloading) scheduleReconnect(); };
+    ws.onerror = function(){ try{ ws.close(); }catch(e){} };
+  }
+  function scheduleReconnect(){ if(reconnectT) return; reconnectT=setTimeout(function(){ reconnectT=null; spawnThenConnect(); }, 1200); }
+
+  // ---- map toạ độ con trỏ -> chuẩn hoá 0..1 trong vùng ảnh ----
+  function norm(clientX, clientY){
+    var r = cv.getBoundingClientRect();
+    if(!box.w || !box.h) return null;
+    var nx = (clientX - r.left - box.x) / box.w;
+    var ny = (clientY - r.top  - box.y) / box.h;
+    if(nx<0||ny<0||nx>1||ny>1) { nx=Math.min(1,Math.max(0,nx)); ny=Math.min(1,Math.max(0,ny)); }
+    return { nx:nx, ny:ny };
+  }
+  function touchMsg(phase, n, finger){
+    if(!n) return;
+    wsSend({ mode:'norm-touch-'+phase, x:n.nx, y:n.ny, norm:true, finger:finger });
+  }
+  // Gộp di chuyển: mỗi khung hình chỉ gửi vị trí MỚI nhất của từng ngón -> giảm nghẽn WS, bớt giật.
+  var pend={}, flushReq=false;
+  function queueMove(finger, n){ if(!n) return; pend[finger]=n; if(!flushReq){ flushReq=true; requestAnimationFrame(flushMoves); } }
+  function flushMoves(){ flushReq=false; for(var f in pend){ var n=pend[f]; wsSend({ mode:'norm-touch-move', x:n.nx, y:n.ny, norm:true, finger:+f }); } pend={}; }
+
+  // ---- cấp phát finger 1..28 cho từng điểm chạm ----
+  var pool = [], used = {};
+  function acquire(id){ if(used[id]!=null) return used[id]; for(var f=1; f<=28; f++){ if(pool.indexOf(f)<0){ pool.push(f); used[id]=f; return f; } } return 1; }
+  function release(id){ var f=used[id]; if(f!=null){ pool.splice(pool.indexOf(f),1); delete used[id]; } return f; }
+  function releaseAll(){ pool=[]; used={}; }
+
+  if(!VIEW_ONLY){
+    cv.style.cursor='crosshair';
+    // Chuột
+    var mouseDown=false;
+    cv.addEventListener('mousedown', function(e){ if(e.button!==0) return; e.preventDefault(); mouseDown=true; touchMsg('down', norm(e.clientX,e.clientY), acquire('m')); }); // chỉ nút trái = chạm; nút phải để dành cho Home
+    window.addEventListener('mousemove', function(e){ if(mouseDown) queueMove(acquire('m'), norm(e.clientX,e.clientY)); });
+    window.addEventListener('mouseup', function(e){ if(mouseDown){ mouseDown=false; var f=release('m')||1; delete pend[f]; touchMsg('up', norm(e.clientX,e.clientY), f); } });
+    // Cảm ứng (đa điểm)
+    cv.addEventListener('touchstart', function(e){ e.preventDefault(); for(var i=0;i<e.changedTouches.length;i++){ var t=e.changedTouches[i]; touchMsg('down', norm(t.clientX,t.clientY), acquire('t'+t.identifier)); } }, {passive:false});
+    cv.addEventListener('touchmove', function(e){ e.preventDefault(); for(var i=0;i<e.changedTouches.length;i++){ var t=e.changedTouches[i]; queueMove(acquire('t'+t.identifier), norm(t.clientX,t.clientY)); } }, {passive:false});
+    function endTouch(e){ e.preventDefault(); for(var i=0;i<e.changedTouches.length;i++){ var t=e.changedTouches[i]; var f=release('t'+t.identifier)||1; delete pend[f]; touchMsg('up', norm(t.clientX,t.clientY), f); } }
+    cv.addEventListener('touchend', endTouch, {passive:false});
+    cv.addEventListener('touchcancel', endTouch, {passive:false});
+    // Cuộn — gửi 'wheel' ĐẦY ĐỦ THAM SỐ như screen.html (MKTouch): phone tự dựng swipe (natural=lăn xuống→vuốt lên). Gộp delta theo khung hình.
+    var whAccum=0, whRaf=false, whN=null;
+    cv.addEventListener('wheel', function(e){ e.preventDefault(); var n=norm(e.clientX,e.clientY); if(!n) return;
+      var dy=e.deltaY; if(e.deltaMode===1) dy*=16; else if(e.deltaMode===2) dy*=(cv.clientHeight||800);
+      if(!dy) return; whAccum+=dy; whN=n;
+      if(!whRaf){ whRaf=true; requestAnimationFrame(function(){ whRaf=false; var d=whAccum, nn=whN; whAccum=0; if(!d||!nn) return;
+        wsSend({ mode:'wheel', x:nn.nx, y:nn.ny, norm:true, deltaY:d, rotateQuarter:0, enabled:true, natural:true, brakeEnabled:false, stepPx:48, coalesceMs:60, amp:0.18, durBaseMs:50, releaseDelayMs:120, brakeReversePx:5 }); }); }
+    }, {passive:false});
+    // Nút Home — CHỈ khi link cho phép (unlock_home). Không cho -> ẩn nút + chuột phải KHÔNG về Home.
+    if(UNLOCK_HOME){
+      cv.addEventListener('contextmenu', function(e){ e.preventDefault(); goHome(); }); // chuột phải = về Home (giống XXTouch)
+      var homeBtn = document.getElementById('home');
+      if(homeBtn){ homeBtn.style.display=''; homeBtn.addEventListener('click', goHome); }
+    }
+    spawnThenConnect();
+  } else {
+    cv.style.cursor='not-allowed';
+  }
+  // Gửi lệnh về màn hình chính (phím Home) qua kênh RC. Có phản hồi nhẹ nếu WS chưa sẵn sàng.
+  function goHome(){
+    if(!UNLOCK_HOME) return; // link không cho bấm Home
+    if(!wsReady){ if(typeof ovmsg!=='undefined'){ /* im lặng nếu chưa kết nối */ } return; }
+    wsSend({ mode:'home' });
+    var b=document.getElementById('home'); if(b){ b.classList.add('flash'); setTimeout(function(){ b.classList.remove('flash'); },180); }
+  }
+
+  // ==== Thanh công cụ ====
+  document.getElementById('fs').addEventListener('click', function(){
+    if(!document.fullscreenElement){ (document.documentElement.requestFullscreen||function(){})().catch&&document.documentElement.requestFullscreen().catch(function(){}); }
+    else if(document.exitFullscreen){ document.exitFullscreen().catch(function(){}); }
+  });
+  document.getElementById('exit').addEventListener('click', function(){
+    unloading=true; stopped=true;
+    try{ if(ws) ws.close(); }catch(e){}
+    location.href = '/view/' + encodeURIComponent(CFG.slug || '');
+  });
+  window.addEventListener('beforeunload', function(){ unloading=true; stopped=true; try{ if(ws) ws.close(); }catch(e){} try{ if(fsWs) fsWs.close(); }catch(e){} });
+})();
+</script>
+</body>
+</html>
