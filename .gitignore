@@ -45,3 +45,4 @@ research/go-bench/hosts.txt
 
 # noVNC do postinstall (scripts/copy-novnc.js) sinh ra tu node_modules -> khong commit
 public/novnc/
+database/reg-settings.json
