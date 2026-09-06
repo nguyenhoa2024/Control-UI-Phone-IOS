@@ -53,11 +53,15 @@ function attachSocket(socket) {
     const ids = (Array.isArray(p.ids) ? p.ids : [])
       .map((n) => parseInt(n, 10)).filter((n) => Number.isFinite(n) && n > 0).slice(0, MAX_IDS);
     if (!ids.length) { sub = null; return; }
-    const keep = (sub && sub.sent) || new Map();
+    // Giữ mã cũ CHỈ của máy còn trong danh sách -> đổi danh sách không phải gửi lại từ đầu,
+    // mà máy đã bỏ thì không nằm lại trong Map mãi (phiên admin dài xem lần lượt nhiều máy).
+    const old = sub && sub.sent;
+    const keep = new Map();
+    if (old) for (const id of ids) if (old.has(id)) keep.set(id, old.get(id));
     sub = {
       ids,
       sq: { ext: 'jpg', compress: String(p.compress || '0.45'), zoom: String(p.zoom || '0.3') },
-      sent: keep,                                  // giữ mã cũ -> đổi danh sách máy không phải gửi lại từ đầu
+      sent: keep,
     };
     acked = true;
     if (!running) loop();

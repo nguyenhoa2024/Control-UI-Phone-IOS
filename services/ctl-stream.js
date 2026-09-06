@@ -260,7 +260,7 @@ function attachCtl(socket) {
           const s = ++seq;
           inflight.set(s, { at: Date.now(), bytes: buf.length });
           socket.emit('ctl:frame', buf, s);
-        }).catch(() => { lanes--; });
+        }, () => { lanes--; }).catch(() => {});   // trừ làn đúng 1 lần (bản cũ .catch trừ thêm khi thân .then ném lỗi)
         await sleep(6);
       }
     } catch (_) {}

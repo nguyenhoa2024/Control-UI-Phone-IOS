@@ -1875,6 +1875,22 @@ Nút **Gửi file** (`script.pushFile`) không đổi — vẫn chỉ gửi, kh�
 | `services/xtouch/xtouch-adapter.js` | `script.runFile`: đồng bộ md5 trước khi chạy |
 | `public/static/js/admin.js` | gợi ý + title nút Chạy + toast; `?v=196` |
 
+### 62. Dọn nốt 7 mục mức thấp của đợt rà soát + 0 lỗ hổng npm
+
+**Yêu cầu:** "sửa luôn các mục thấp"
+
+| Tệp | Sửa gì |
+|---|---|
+| `package.json` | `overrides.qs = 6.16.0` — bản vá GHSA-x5fp-wj9c-mxmx / GHSA-4mjr-xmp4-gh2g; express 4 ghim `~6.15.1` nên `npm audit fix` không tự lên được. **Gỡ `uuid`** (không có chỗ nào `require('uuid')` trong mã — phụ thuộc thừa mang lỗ hổng). `npm audit`: 5 → **0**. |
+| `middleware/auth.js` | So API key: băm SHA-256 cả hai vế rồi `timingSafeEqual` 32 byte — bỏ `a.length === b.length` vốn lộ độ dài khoá qua thời gian phản hồi. |
+| `middleware/security.js` | Cookie CSRF `secure: config.https.enabled \|\| req.secure`. **Cố ý không ép theo APP_URL**: admin vẫn vào thẳng LAN `http://192.168.x.x:8000` (thấy trong log), cookie Secure sẽ không gửi → hỏng CSRF. Qua tunnel thì `req.secure` đã đúng nhờ trust proxy. |
+| `services/view-stream.js`, `services/ctl-stream.js` | `lanes--` trừ đúng 1 lần: `.then(ok, err)` thay vì `.then(ok).catch(err)` — bản cũ thân `.then` ném lỗi thì trừ 2 lần → đếm âm → mở quá số làn lấy ảnh. |
+| `services/session-store.js` | `unregister` xoá `Set` rỗng khỏi `byDevice`. |
+| `services/xvc-proxy.js` | `ctxCache` quét entry hết hạn mỗi 30s (`unref`), thay vì chỉ dọn cơ hội khi `size > 500`. |
+| `services/grid-stream.js` | `grid:sub` mới chỉ giữ mã ảnh của máy **còn trong danh sách** — máy đã bỏ không nằm lại trong Map. |
+
+**Kiểm chứng (curl trên server thật sau restart):** LAN http → `Set-Cookie: csrf_token` **không** có `Secure`; kèm `X-Forwarded-Proto: https` → **có** `Secure`; API key đúng → 200; key sai cùng độ dài → 401; key sai khác độ dài → 401. Log lỗi trống.
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.

@@ -269,7 +269,9 @@ function attachJpeg(ws, ctx, d, ip, ua, qual) {
               if (old) { inBytes = Math.max(0, inBytes - (old.n || 0)); if (inflight > 0) inflight--; } }
           }
         } catch (_) {}
-      }).catch(() => { lanes--; });
+      // lanes-- ở nhánh lỗi CHỈ khi grab() reject (không bao giờ, nó tự resolve null); thân .then ném lỗi thì
+      // đã trừ ở đầu rồi — bản cũ để trong .catch nên trừ 2 lần -> đếm âm -> mở quá 3 làn.
+      }, () => { lanes--; }).catch(() => {});
       await sleep(10);
     }
   })();

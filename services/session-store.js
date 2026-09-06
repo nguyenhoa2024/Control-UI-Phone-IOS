@@ -78,7 +78,7 @@ function register(v) {
 function unregister(viewer) {
   if (!viewer) return;
   const s = byDevice.get(viewer.deviceId);
-  if (s) s.delete(viewer);
+  if (s) { s.delete(viewer); if (!s.size) byDevice.delete(viewer.deviceId); } // không giữ Set rỗng của máy đã hết viewer
   if (bySid.get(viewer.sid) === viewer) bySid.delete(viewer.sid);
 }
 

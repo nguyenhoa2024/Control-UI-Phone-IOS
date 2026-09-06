@@ -42,11 +42,11 @@ function checkApiKey(req) {
   // Ưu tiên hướng token: ?token= | header X-API-Key. Vẫn nhận ?api_key= & x-lua-token (tương thích phone cũ).
   const provided = (req.query && (req.query.token || req.query.api_key)) || req.get('x-api-key') || req.get('x-lua-token') || '';
   if (!provided) return false;
-  const a = Buffer.from(String(provided));
-  return keys.some((k) => {
-    const b = Buffer.from(k);
-    return a.length === b.length && crypto.timingSafeEqual(a, b);
-  });
+  // Băm cả hai vế về 32 byte rồi mới so: timingSafeEqual đòi cùng độ dài, mà so độ dài trước
+  // lại để lộ độ dài khoá qua thời gian phản hồi. Băm xong thì mọi khoá đều so hết 32 byte.
+  const h = (s) => crypto.createHash('sha256').update(String(s)).digest();
+  const a = h(provided);
+  return keys.some((k) => crypto.timingSafeEqual(a, h(k)));
 }
 
 /** Middleware: yêu cầu quyền admin — chấp nhận Cookie JWT HOẶC API Key. */

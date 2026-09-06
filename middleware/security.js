@@ -70,7 +70,9 @@ function issueCsrf(req, res, next) {
   let token = req.cookies && req.cookies[CSRF_COOKIE];
   if (!token) {
     token = crypto.randomBytes(24).toString('hex');
-    res.cookie(CSRF_COOKIE, token, { httpOnly: false, sameSite: 'lax', secure: !!req.secure, path: '/' });
+    // secure theo TỪNG request: qua tunnel HTTPS (req.secure đúng nhờ trust proxy) hoặc server tự bật HTTPS.
+    // KHÔNG ép cứng theo APP_URL: admin còn vào thẳng LAN http://192.168.x.x:8000, cookie Secure sẽ không gửi -> hỏng CSRF.
+    res.cookie(CSRF_COOKIE, token, { httpOnly: false, sameSite: 'lax', secure: config.https.enabled || !!req.secure, path: '/' });
   }
   res.locals.csrfToken = token;
   next();

@@ -100,6 +100,8 @@ function bustSession(sid) {
 function bustDevice(deviceId) {
   for (const [k, v] of ctxCache) if (v.ctx && v.ctx.device && v.ctx.device.id === deviceId) ctxCache.delete(k);
 }
+// Quét định kỳ entry hết hạn (trước chỉ dọn cơ hội khi chèn mới và size > 500 -> token đã hết hạn nằm lại mãi)
+setInterval(() => { const now = Date.now(); for (const [k, v] of ctxCache) if (v.exp <= now) ctxCache.delete(k); }, 30000).unref();
 
 /** Gọi phone, BUFFER toàn bộ response (JPG/JSON đều nhỏ) + timeout + bắt lỗi (không để crash). */
 function proxyToDevice(d, method, pathStr, body) {
