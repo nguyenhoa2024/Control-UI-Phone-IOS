@@ -1,5 +1,6 @@
 {
   "regAccount": true,
+  "restoreAccount": true,
   "methods": [
     {
       "key": "mail",
@@ -15,7 +16,12 @@
       "key": "phone",
       "label": "Phone",
       "enabled": false
+    },
+    {
+      "key": "icloud",
+      "label": "iCloud",
+      "enabled": true
     }
   ],
-  "updated_at": 1787218819601
+  "updated_at": 1788662671383
 }

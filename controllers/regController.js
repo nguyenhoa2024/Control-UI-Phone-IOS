@@ -10,17 +10,18 @@ const regSettings = require('../services/reg-settings');
 
 /** ADMIN: lấy toàn bộ cài đặt. */
 function get(req, res) {
-  res.json({ ok: true, regAccount: regSettings.getAccount(), methods: regSettings.load() });
+  res.json({ ok: true, regAccount: regSettings.getAccount(), restoreAccount: regSettings.getRestore(), methods: regSettings.load() });
 }
 
-/** ADMIN: lưu cài đặt. body: { regAccount?:bool, methods?:[{key,label,enabled}] } */
+/** ADMIN: lưu cài đặt. body: { regAccount?:bool, restoreAccount?:bool, methods?:[{key,label,enabled}] } */
 function save(req, res) {
   const b = req.body || {};
   const saved = regSettings.saveAll(
     Array.isArray(b.methods) ? b.methods : undefined,
-    typeof b.regAccount === 'boolean' ? b.regAccount : undefined
+    typeof b.regAccount === 'boolean' ? b.regAccount : undefined,
+    typeof b.restoreAccount === 'boolean' ? b.restoreAccount : undefined
   );
-  res.json({ ok: true, regAccount: saved.regAccount, methods: saved.methods });
+  res.json({ ok: true, regAccount: saved.regAccount, restoreAccount: saved.restoreAccount, methods: saved.methods });
 }
 
 /** CÔNG KHAI cho phone: CHỈ các phương thức verify ĐANG BẬT. */
@@ -33,4 +34,9 @@ function publicAccount(req, res) {
   res.json({ ok: true, enabled: regSettings.getAccount() });
 }
 
-module.exports = { get, save, publicMethods, publicAccount };
+/** CÔNG KHAI cho phone: công tắc KHÔI PHỤC TÀI KHOẢN (bật/tắt). */
+function publicRestore(req, res) {
+  res.json({ ok: true, enabled: regSettings.getRestore() });
+}
+
+module.exports = { get, save, publicMethods, publicAccount, publicRestore };

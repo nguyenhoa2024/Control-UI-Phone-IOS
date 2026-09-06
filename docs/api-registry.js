@@ -721,10 +721,21 @@ const endpoints = [
     auth: 'public',
     summary: { vi: 'Phương thức verify đang bật', en: 'Enabled verify methods' },
     description: {
-      vi: 'Danh sách phương thức xác thực (mail/hotmail/phone) đang BẬT — phone chỉ nên dùng các phương thức có trong danh sách này.',
-      en: 'List of currently-enabled verification methods (mail/hotmail/phone) — the phone should only offer methods present in this list.',
+      vi: 'Danh sách phương thức xác thực (mail/hotmail/phone/icloud) đang BẬT — phone chỉ nên dùng các phương thức có trong danh sách này.',
+      en: 'List of currently-enabled verification methods (mail/hotmail/phone/icloud) — the phone should only offer methods present in this list.',
     },
     responses: { 200: { example: { ok: true, methods: ['mail'] } } },
+    errors: [ERR[500]],
+  }),
+  ep({
+    id: 'reg_restore', group: 'Reg', method: 'GET', path: '/api/reg/restore',
+    auth: 'public',
+    summary: { vi: 'Trạng thái Restore Account', en: 'Restore Account status' },
+    description: {
+      vi: 'Phone gọi để biết server có đang cho phép KHÔI PHỤC tài khoản hay không (bật/tắt ở trang Setting REG). Độc lập với /api/reg/account.',
+      en: 'Phone calls this to check whether account RESTORE is currently allowed (toggled on the Setting REG page). Independent from /api/reg/account.',
+    },
+    responses: { 200: { example: { ok: true, enabled: true } } },
     errors: [ERR[500]],
   }),
 ];

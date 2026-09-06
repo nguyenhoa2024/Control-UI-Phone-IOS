@@ -1642,3 +1642,6 @@ button, .btn, .ca-file, [role="button"] { touch-action: manipulation; }
 .lua-row.acts .lua-menu{display:flex;animation:luaMenuIn .13s ease-out}
 :root[data-bs-theme="light"] .lua-row.acts .lua-more{background:rgba(79,70,229,.16);border-color:rgba(79,70,229,.45);color:#312e81}
 @media (max-width:640px){ .lua-row{min-height:50px} .lua-row .lua-more{opacity:.75} }
+
+/* Hai công tắc tổng (Reg Account · Restore Account) xếp dọc, cách nhau đều */
+.reg-master + .reg-master{margin-top:10px}
