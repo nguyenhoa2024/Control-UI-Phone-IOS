@@ -36,6 +36,37 @@ async function resolveDevice(ref) {
 }
 
 /**
+ * Giải nhiều tham chiếu MỘT LƯỢT (điều khiển đồng bộ hàng trăm máy): id số gom vào 1 câu
+ * `WHERE id IN (...)` thay vì N câu; slug/tên (hiếm) mới tra từng cái. Giữ nguyên thứ tự vào,
+ * tham chiếu không tìm thấy -> null ở đúng vị trí.
+ */
+async function resolveDevices(refs) {
+  const list = Array.isArray(refs) ? refs : [];
+  const out = new Array(list.length).fill(null);
+  const numIdx = [];
+  for (let i = 0; i < list.length; i++) {
+    const s = String(list[i] == null ? '' : list[i]).trim();
+    if (/^\d+$/.test(s)) numIdx.push(i);
+  }
+  if (numIdx.length) {
+    const byId = new Map();
+    const ids = [...new Set(numIdx.map((i) => Number(String(list[i]).trim())))];
+    for (let k = 0; k < ids.length; k += 400) {          // chia lô: an toàn với trần tham số của SQLite
+      const chunk = ids.slice(k, k + 400);
+      const rows = await db.all(`SELECT * FROM devices WHERE id IN (${chunk.map(() => '?').join(',')})`, chunk);
+      for (const r of rows) byId.set(r.id, r);
+    }
+    for (const i of numIdx) out[i] = byId.get(Number(String(list[i]).trim())) || null;
+  }
+  // Còn lại (slug/tên, hoặc id số không thấy -> resolveDevice tự thử slug/tên như trước)
+  for (let i = 0; i < list.length; i++) {
+    if (out[i]) continue;
+    try { out[i] = await resolveDevice(list[i]); } catch (_) { out[i] = null; }
+  }
+  return out;
+}
+
+/**
  * Trích tham chiếu thiết bị từ body.
  * - Ưu tiên `id` nếu có (UI admin gửi id + có thể kèm tên/slug mới -> tránh nhầm).
  * - Developer không gửi id: dùng `device` / `slug` / `name` (tên máy).
@@ -98,4 +129,4 @@ function sanitizeForClient(d) {
   };
 }
 
-module.exports = { getDevice, getDeviceBySlug, resolveDevice, deviceRef, sanitizeForAdmin, sanitizeForClient };
+module.exports = { getDevice, getDeviceBySlug, resolveDevice, resolveDevices, deviceRef, sanitizeForAdmin, sanitizeForClient };

@@ -164,52 +164,65 @@ async function run(commandId, device, payload) {
       // Hơn script.run (đẩy nguyên nội dung qua /spawn): require/dofile file anh em vẫn chạy
       // (script nằm đúng thư mục thật), và không phải bắn cả trăm KB cho từng máy.
       // Phone giải nén ZIP đồng bộ PHẲNG vào lua/scripts nên chỉ lấy TÊN FILE, bỏ thư mục.
-      // MỚI: máy CHƯA có file (404) -> TỰ upload từ kho Lua (ghi qua /spawn) rồi chạy;
-      //      ghi/xác minh không được -> chạy INLINE nội dung (vẫn chạy, không rủi ro file rác).
+      // LUÔN CHẠY BẢN MỚI NHẤT: trước đây chỉ upload khi máy CHƯA có file (404); máy đã có bản cũ thì
+      // chạy luôn bản cũ, admin phải bấm "Gửi file" trước rồi mới "Chạy" — hai thao tác cho một việc.
+      // Nay so md5 bản trên server với bản trên máy: KHÁC -> ghi qua file API (PUT /api/file, không
+      // chiếm slot script) rồi mới chọn + chạy; GIỐNG -> khỏi gửi (tiết kiệm băng thông, 1 GET md5).
+      // Máy đời cũ không có file API -> lùi về ghi qua /spawn hoặc chạy INLINE như trước.
       const luaFiles = require('../lua-files');
+      const crypto = require('crypto');
       const name = String(p.path || '').split('/').pop().trim();
       if (!name) { const e = new Error('Thiếu tên file Lua'); e.code = 'INVALID_PAYLOAD'; throw e; }
+      const wait = (ms) => new Promise((s) => setTimeout(s, ms));
+      const selectFile = () => client.httpReq(device, 'PUT', '/api/script/selected', name, {}, 5000);
+      const selOk = (r) => r.status === 204 || r.status === 200;
+      // Chạy bản mới = thay script cũ: máy đang bận thì DỪNG script cũ rồi chạy lại 1 lần (không dừng oan khi máy rảnh)
       const runSelected = async () => {
-        const run = await client.httpReq(device, 'POST', '/api/script/run', '', {}, 5000);
-        if (run.status !== 204 && run.status !== 200) { const e = new Error('Không chạy được file (HTTP ' + run.status + ')'); e.code = 'DEVICE_ERROR'; throw e; }
+        let run = await client.httpReq(device, 'POST', '/api/script/run', '', {}, 5000);
+        if (!selOk(run)) {
+          try { await client.recycle(device); } catch (_) {}
+          await wait(350);
+          run = await client.httpReq(device, 'POST', '/api/script/run', '', {}, 5000);
+        }
+        if (!selOk(run)) { const e = new Error('Không chạy được file (HTTP ' + run.status + ')'); e.code = 'DEVICE_ERROR'; throw e; }
       };
-      let sel = await client.httpReq(device, 'PUT', '/api/script/selected', name, {}, 5000);
-      if (sel.status === 404) {
-        let f = null; try { f = luaFiles.readFile(p.path); } catch (_) {}
-        if (!f || !f.content) { const e = new Error('Máy chưa có "' + name + '" và server không có file để upload'); e.code = 'DEVICE_ERROR'; throw e; }
-        const wait = (ms) => new Promise((s) => setTimeout(s, ms));
-        // 1) Thử FILE API trước (PUT /api/file) — không chiếm slot script, nhận cả file lớn.
-        if (await client.uploadFile(device, name, f.content)) {
-          sel = await client.httpReq(device, 'PUT', '/api/script/selected', name, {}, 5000);
-          if (sel.status === 204 || sel.status === 200) {
-            try { await client.recycle(device); } catch (_) {}  // dọn slot rồi mới chạy
-            await wait(350);
-            await runSelected();
-            return { data: { ran: name, uploaded: true, mode: 'file' } };
-          }
+
+      let f = null; try { f = luaFiles.readFile(p.path); } catch (_) {}
+      // 1) Đồng bộ bản mới nhất qua file API (không đụng script đang chạy)
+      let synced = null;   // 'same' = máy đã có đúng bản | 'file-api' = vừa gửi | null = không gửi được qua file API
+      if (f && f.content) {
+        const want = crypto.createHash('md5').update(f.content).digest('hex');
+        const have = await client.fileMd5(device, name);
+        if (have === want) synced = 'same';
+        else if (await client.uploadFile(device, name, f.content)) {
+          const v = await client.fileMd5(device, name);
+          if (v === want || v === null) synced = 'file-api';   // máy cũ không có md5 API -> tin PUT 204
         }
-        // 2) Máy không có file API -> ghi qua Lua (/spawn), phải dọn slot trước
-        try { await client.recycle(device); } catch (_) {}      // DỌN slot trước (chạy script mới = thay script cũ) -> hết "busy" giả
-        await wait(350);
-        let uploaded = false;
-        if (f.content.length <= 150 * 1024) {                    // file vừa phải -> thử ghi lên phone
-          let wc = await client.writeScriptFile(device, name, f.content);
-          if (wc === 3) { try { await client.recycle(device); } catch (_) {} await wait(400); wc = await client.writeScriptFile(device, name, f.content); } // slot kẹt -> dừng rồi ghi lại
-          await wait(250);                                       // chờ ghi xong rồi chọn lại
-          sel = await client.httpReq(device, 'PUT', '/api/script/selected', name, {}, 5000);
-          uploaded = (sel.status === 204 || sel.status === 200);
-        }
-        if (uploaded) { await runSelected(); return { data: { ran: name, uploaded: true, mode: 'file' } }; }
-        // Không đưa được file lên đúng chỗ -> chạy INLINE nội dung file (busy -> dừng script cũ rồi thử lại 1 lần)
-        let r = await client.spawn(device, f.content.toString('utf8'), 10000);
-        if (r.code === 3) { try { await client.recycle(device); } catch (_) {} await wait(400); r = await client.spawn(device, f.content.toString('utf8'), 10000); }
-        if (r.code === 3) { const e = new Error('Máy vẫn bận sau khi dừng script cũ (thử Dừng script rồi chạy lại)'); e.code = 'BUSY'; throw e; }
-        if (r.code !== 0) { const e = new Error('Chạy Lua thất bại (code ' + r.code + ')'); e.code = 'DEVICE_ERROR'; throw e; }
-        return { data: { ran: name, uploaded: false, mode: 'inline' } };
       }
-      if (sel.status !== 204 && sel.status !== 200) { const e = new Error('Không chọn được file (HTTP ' + sel.status + ')'); e.code = 'DEVICE_ERROR'; throw e; }
-      await runSelected();
-      return { data: { ran: name, mode: 'file' } };
+      // 2) Chọn file rồi chạy
+      let sel = await selectFile();
+      if (selOk(sel)) { await runSelected(); return { data: { ran: name, mode: 'file', synced, uploaded: synced === 'file-api' } }; }
+      if (sel.status !== 404) { const e = new Error('Không chọn được file (HTTP ' + sel.status + ')'); e.code = 'DEVICE_ERROR'; throw e; }
+
+      // 3) Máy CHƯA có file và không nhận file API -> ghi qua Lua (/spawn), phải dọn slot trước
+      if (!f || !f.content) { const e = new Error('Máy chưa có "' + name + '" và server không có file để upload'); e.code = 'DEVICE_ERROR'; throw e; }
+      try { await client.recycle(device); } catch (_) {}      // DỌN slot trước (chạy script mới = thay script cũ) -> hết "busy" giả
+      await wait(350);
+      let uploaded = false;
+      if (f.content.length <= 150 * 1024) {                    // file vừa phải -> thử ghi lên phone
+        let wc = await client.writeScriptFile(device, name, f.content);
+        if (wc === 3) { try { await client.recycle(device); } catch (_) {} await wait(400); wc = await client.writeScriptFile(device, name, f.content); } // slot kẹt -> dừng rồi ghi lại
+        await wait(250);                                       // chờ ghi xong rồi chọn lại
+        sel = await selectFile();
+        uploaded = selOk(sel);
+      }
+      if (uploaded) { await runSelected(); return { data: { ran: name, uploaded: true, mode: 'file', synced: 'spawn' } }; }
+      // Không đưa được file lên đúng chỗ -> chạy INLINE nội dung file (busy -> dừng script cũ rồi thử lại 1 lần)
+      let r = await client.spawn(device, f.content.toString('utf8'), 10000);
+      if (r.code === 3) { try { await client.recycle(device); } catch (_) {} await wait(400); r = await client.spawn(device, f.content.toString('utf8'), 10000); }
+      if (r.code === 3) { const e = new Error('Máy vẫn bận sau khi dừng script cũ (thử Dừng script rồi chạy lại)'); e.code = 'BUSY'; throw e; }
+      if (r.code !== 0) { const e = new Error('Chạy Lua thất bại (code ' + r.code + ')'); e.code = 'DEVICE_ERROR'; throw e; }
+      return { data: { ran: name, uploaded: false, mode: 'inline' } };
     }
     case 'script.pushFile': {
       // GỬI file .lua xuống máy — KHÔNG chạy gì cả. Đây là lối thoát cho tình huống máy ĐANG BẬN

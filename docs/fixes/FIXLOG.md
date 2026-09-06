@@ -1756,6 +1756,125 @@ TUYỆT ĐỐI không truyền chuỗi mã qua `node -e` trong heredoc của she
 Và sau mỗi lần vá: `grep` lại đúng dòng vừa sửa để xác nhận nội dung ĐÚNG NHƯ Ý,
 không chỉ xem script báo "ok".
 
+### 58. Thêm công tắc "Restore Account" ở trang Setting REG
+
+**Yêu cầu:** "ở mục này thêm bên dưới 1 Nút bật tắt tương tự, và có api để rq là Restore Account"
+
+Trang Setting REG trước chỉ có một công tắc lớn **Reg Account**. Nay thêm công tắc thứ hai
+**Restore Account** ngay bên dưới, cùng kiểu dáng, hoạt động ĐỘC LẬP — bật/tắt cái này
+không ảnh hưởng cái kia.
+
+**Đường đi của trạng thái**
+
+| Lớp | Tệp | Nội dung |
+|---|---|---|
+| Lưu | `services/reg-settings.js` | thêm khoá `restoreAccount` (mặc định `true`), `getRestore()`, `saveAll()` nhận thêm tham số |
+| Xử lý | `controllers/regController.js` | `get`/`save` mang thêm trường; thêm `publicRestore` |
+| Đường dẫn | `routes/api.js` | `GET /api/reg/restore` đặt ở khối **công khai** (trên `requireAdmin`), cạnh `/api/reg/methods` |
+| Giao diện | `public/static/js/admin.js` | thẻ `.reg-master` thứ hai, `paintRestore()`, đổi ngay khi bấm rồi hoàn lại nếu lưu hỏng |
+| Kiểu | `public/static/css/admin.css` | `.reg-master + .reg-master{margin-top:10px}` |
+| Tài liệu | `docs/api-registry.js` | mục `reg_restore` (trang API Documentation tự sinh ra từ đây) |
+
+Phone hỏi `GET /api/reg/restore` -> `{"ok":true,"enabled":true}` — không cần khoá API,
+giống hệt `/api/reg/methods` và `/api/reg/account` đã có.
+
+#### Kiểm chứng (trình duyệt thật, đo trên trang đang chạy)
+| | Máy tính 1440 | iPhone 390 |
+|---|---|---|
+| Số thẻ công tắc | 2 | 2 |
+| Nhãn thẻ 2 | "Restore Account" · ĐANG BẬT | "Restore Account" · ĐANG BẬT |
+| Kích thước thẻ | 760×88 | 342×98 |
+| Bấm: đổi trạng thái | BẬT -> TẮT | BẬT -> TẮT |
+| Reg Account có bị đổi lây | KHÔNG | KHÔNG |
+| API đọc lại có khớp | CÓ (`enabled=false`) | CÓ |
+| Bấm lại: về như cũ | CÓ (`enabled=true`) | CÓ |
+| Lỗi JS | không | không |
+
+Đã tăng `admin.css?v=182 · admin.js?v=195`.
+
+#### Một lỗi tự gây khi sửa
+Bộ chọn thẻ công tắc cũ dựa vào **thứ tự phần tử**, thêm thẻ thứ hai là chọn nhầm.
+Đã đổi sang chọn theo dấu riêng: `[data-master]` và `[data-restore]`, rồi lấy thẻ cha
+bằng `closest('.reg-master')`.
+
+### 59. Thêm phương thức verify **iCloud** ở Server Mail
+
+**Yêu cầu:** "ở đoạn image này, thêm mục chọn icloud"
+
+Khối "Server Mail — chọn phương thức verify" trước có 3 thẻ (Gmail · Hotmail · Phone).
+Nay thêm thẻ thứ tư **iCloud**, key trả cho phone là `icloud`.
+
+Giao diện đã tự sinh thẻ từ danh sách `methods` của API nên **không phải sửa `admin.js`**
+— chỉ thêm vào mẫu mặc định ở `services/reg-settings.js`. Do đó cũng **không cần tăng `?v=`**.
+
+| Tệp | Sửa gì |
+|---|---|
+| `services/reg-settings.js` | thêm `{ key: 'icloud', label: 'iCloud', enabled: false }` vào `DEFAULTS` |
+| `docs/api-registry.js` | mô tả `reg_methods` ghi thêm `icloud` |
+
+**Vì sao mặc định TẮT.** `normalize()` tự chèn mục nào còn thiếu vào file cài đặt đang có.
+Nếu để `enabled: true` thì ngay lần đọc kế tiếp, `GET /api/reg/methods` sẽ trả thêm `icloud`
+cho toàn bộ phone dù chưa ai bật — phone có thể nhảy sang luồng verify chưa sẵn sàng.
+Để TẮT thì phải bấm một cái mới bật, an toàn hơn. Đã ghi chú ngay trên `DEFAULTS`
+để lần sau thêm phương thức mới cũng làm vậy.
+
+#### Kiểm chứng (trình duyệt thật)
+| | Máy tính 1440 | iPhone 390 |
+|---|---|---|
+| Số thẻ phương thức | 4 | 4 |
+| Thẻ mới | "iCloud · TẮT" | "iCloud · TẮT" |
+| Kích thước thẻ | 144×86 (1 hàng) | 167×79 (2 hàng × 2) |
+| Bấm → API trả về | `["mail","icloud"]` | `["mail","icloud"]` |
+| Bấm lại → API trả về | `["mail"]` | `["mail"]` |
+| Gmail/Hotmail/Phone bị đổi lây | KHÔNG | KHÔNG |
+| Tràn ngang | không | không |
+
+## 2026-09-06
+
+### 60. Rà soát server: 7 chỗ sửa (bug thật + chặn event loop + tối ưu DB/streaming)
+
+**Yêu cầu:** "Rà soát lại server, kiểm tra còn lỗi bug, ngốn RAM, tốc độ mạng… Fix 1–7, tối ưu chuẩn nhất."
+
+Tình trạng lúc rà: 55 MB RAM, log lỗi trống, không crash. Phần streaming/proxy/session dọn tài nguyên tốt,
+**không có rò rỉ RAM tích lũy**. Các chỗ sửa:
+
+| # | Tệp | Vấn đề thật | Sửa |
+|---|---|---|---|
+| 1 | `services/monitor.js` | `revive(dev.id)` — biến `dev` không tồn tại (đúng là `d`), ném ReferenceError bị `try/catch` nuốt → máy online lại vẫn chờ hết 5s "phạt" của shot-cache mới có ảnh | `d.id`, và chỉ gọi khi **chuyển** offline→online |
+| 2 | `services/h264.js` | `addClient` giết ffmpeg **dùng chung** mỗi khi có khách mới → mọi khách đang xem cùng nhận lại khung mốc ~119 KB; vào/ra hoặc đổi mức nét liên tục = bão khởi động lại | chỉ ép khung mốc khi **không ai khác xem** hoặc mốc tự nhiên còn xa >1,5s (`KEY_WAIT_MAX`); gần thì đợi, khách thấy poster. `requestKey()` trả boolean để hai stream không đặt cờ `asked` oan |
+| 3 | `services/h264.js` | `proc.on('error')` gọi thẳng `stop()` → bộ mã hoá bị xoá vĩnh viễn trong khi khách vẫn gắn, đứng hình tới khi F5 | gom `error`+`exit` về một chỗ: lỗi thoáng qua → khởi động lại giãn cách 0,5→5s; chết sớm 5 lần liên tiếp → `stop()` và gọi `client.onStop` → `view-stream` đóng WS (trang khách tự rơi về ảnh rời rồi thử lại), `ctl-stream` rơi về đường JPEG |
+| 4 | `controllers/deviceController.js`, `authController.js` | `bcrypt.hashSync` (~100ms **đồng bộ**) trong `add-bulk` tuần tự tới 512 máy → treo cả server ~50s | `await bcrypt.hash` ở 6 chỗ (+ `compare` async) — event loop không bị chặn |
+| 5 | `services/lua-files.js` | `walkDisk` đọc + băm SHA-256 **toàn bộ kho** mỗi lần mở trang Lua (đồng bộ) | so `size`+`mtimeMs` với meta, khớp thì dùng lại checksum; chỉ tốn 1 `stat`/file. Lần đầu ghi mtime → `saveMeta()` không tăng version |
+| 6 | `database/db.js` | better-sqlite3 không cache statement — mỗi `get/all/run` biên dịch lại SQL | cache theo chuỗi SQL (trần 300, xoá khi `exec` DDL); thêm `db.runMany(sql, [params…])` chạy N bộ tham số trong **1 transaction** (cả sqlite lẫn mysql) |
+| 7 | `controllers/deviceController.js`, `database/models.js` | `connect-tokens` mỗi máy 3 câu SQL tuần tự (300 máy = 900 lượt) | `models.resolveDevices()` gom id số vào 1 `SELECT … IN (…)` (chia lô 400), 1 `DELETE … IN (…)`, N `INSERT` qua `runMany` |
+
+**Số đo (script test riêng, sqlite):** `runMany` 2000 dòng trong 1 transaction; 5000 lượt `get` qua cache; `resolveDevices` với hỗn hợp id/slug/tên/không-tồn-tại/trùng → đúng vị trí, PASS.
+
+Sửa `database/*.js` → phải `pm2 restart catvnc-gateway` bằng tay (đã làm).
+
+### 61. "Chạy Lua" chọn file → tự gửi bản mới nhất rồi chạy, không cần bấm "Gửi file" trước
+
+**Yêu cầu:** "khi tôi chọn file lua ở mục này để chạy, server tự gửi file lua đến phone rồi chạy code mới luôn… vẫn giữ gửi file mặc định khi tôi gửi mà không chạy."
+
+**Nguyên nhân.** `script.runFile` chỉ upload khi máy trả **404** (chưa có file). Máy đã có bản cũ thì
+chọn + chạy luôn bản cũ → phải bấm "Gửi file" rồi mới "Chạy".
+
+**Cách sửa** (`services/xtouch/xtouch-adapter.js`, case `script.runFile`):
+1. Tính md5 bản trên server, `GET /api/file/md5` bản trên máy. **Khác** → `PUT /api/file` (file API,
+   không chiếm slot script, máy đang bận vẫn nhận), xác minh md5 lại. **Giống** → không gửi (1 GET, 0 byte).
+2. `PUT /api/script/selected` + `POST /api/script/run`. Run lỗi (máy bận) → `recycle` rồi chạy lại 1 lần —
+   không dừng oan script khi máy rảnh.
+3. Máy đời cũ không có file API → giữ nguyên đường cũ: ghi qua `/spawn` hoặc chạy inline.
+
+Kết quả trả thêm `synced: 'same' | 'file-api' | 'spawn'`; toast Chạy hiện "⬆ đã gửi bản mới N · đã có sẵn M".
+Nút **Gửi file** (`script.pushFile`) không đổi — vẫn chỉ gửi, không chạy. `synccontrol.js` dùng chung
+`script.runFile` nên cũng được hưởng.
+
+| Tệp | Sửa gì |
+|---|---|
+| `services/xtouch/xtouch-adapter.js` | `script.runFile`: đồng bộ md5 trước khi chạy |
+| `public/static/js/admin.js` | gợi ý + title nút Chạy + toast; `?v=196` |
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.

@@ -88,6 +88,12 @@ const encoders = new Map();        // deviceId -> Encoder
    Mà băng thông mới là thứ cạn trước: 12 bộ đã ngốn 160–770 KB/s, vượt xa đường lên 220 KB/s.
    Vượt trần thì người xem tự quay về đường ảnh rời — vẫn xem được, chỉ tốn hơn. */
 const MAX_ENCODERS = 12;
+/* ffmpeg chết liên tiếp (chưa ra được khung mốc nào) quá số lần này -> tắt hẳn bộ mã hoá và BÁO khách
+   để họ tự rơi về đường ảnh rời. Lỗi thoáng qua thì khởi động lại có giãn cách (0,5s -> 5s). */
+const MAX_FAILS = 5;
+/* Khách mới vào bộ mã hoá DÙNG CHUNG: nếu khung mốc tự nhiên kế tiếp còn xa hơn ngần này thì mới
+   ép khởi động lại (mọi người cùng nhận lại khung mốc); gần hơn thì đợi, khách nhìn ảnh tĩnh trong lúc chờ. */
+const KEY_WAIT_MAX = 1500;
 
 function available() { return !!FFMPEG; }
 
@@ -142,8 +148,9 @@ class Encoder {
     this.stopped = false;
     this.lastKeyAt = 0;
     this.restarting = false;
-    this.lastHash = '';
     this.miss = 0;                                   // số lần lấy ảnh hụt liên tiếp
+    this.fails = 0;                                  // số lần ffmpeg chết sớm liên tiếp
+    this.procAt = 0;                                 // thời điểm spawn tiến trình hiện tại
   }
 
   start() {
@@ -174,16 +181,31 @@ class Encoder {
       '-flush_packets', '1',
       '-f', 'h264', 'pipe:1',
     ];
-    this.proc = spawn(FFMPEG, args, { stdio: ['pipe', 'pipe', 'pipe'] });
-    this.proc.stdout.on('data', (chunk) => this._onEncoded(chunk));
-    this.proc.stderr.on('data', () => {});
-    this.proc.on('error', () => this.stop());
-    this.proc.on('exit', () => {
+    const p = spawn(FFMPEG, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    this.proc = p;
+    this.procAt = Date.now();
+    p.stdout.on('data', (chunk) => { if (this.proc === p) this._onEncoded(chunk); });
+    p.stderr.on('data', () => {});
+    p.stdin.on('error', () => {});
+    /* 'error' và 'exit' có thể cùng bắn cho một tiến trình -> gom về một chỗ, chạy đúng 1 lần.
+       Trước đây 'error' gọi thẳng stop(): xoá bộ mã hoá VĨNH VIỄN trong khi khách vẫn đang gắn,
+       khách nhìn màn đứng hình tới khi tự F5. Nay: lỗi thoáng qua -> khởi động lại có giãn cách;
+       chết liên tiếp MAX_FAILS lần -> mới tắt hẳn, và stop() báo cho khách tự rơi về ảnh rời. */
+    let gone = false;
+    const onGone = () => {
+      if (gone) return; gone = true;
+      if (this.proc !== p) return;                 // đã bị stop()/thay bằng tiến trình khác -> không làm gì
       this.proc = null;
       const quick = this.restarting; this.restarting = false;
-      if (!this.stopped && this.clients.size) setTimeout(() => this.start(), quick ? 0 : 500);
-    });
-    this.proc.stdin.on('error', () => {});
+      if (this.stopped) return;
+      if (!quick) this.fails = (Date.now() - this.procAt < 3000) ? this.fails + 1 : 0;
+      if (!this.clients.size) return;              // hết người xem: _pump tự tắt sau IDLE_OFF
+      if (this.fails >= MAX_FAILS) { this.stop(); return; }
+      const delay = quick ? 0 : Math.min(5000, 500 * Math.pow(2, this.fails));
+      setTimeout(() => this.start(), delay);
+    };
+    p.on('error', onGone);
+    p.on('exit', onGone);
     this._pump();
   }
 
@@ -195,7 +217,7 @@ class Encoder {
     if (buf.length > 4 * 1024 * 1024) { buf = Buffer.alloc(0); this.tail = buf; return; }
     this.tail = splitNals(buf, (unit) => {
       const key = isKey(unit);
-      if (key) { this.hdr = unit; this.lastKeyAt = Date.now(); }   // khung mốc đã kèm SPS/PPS ở đầu
+      if (key) { this.hdr = unit; this.lastKeyAt = Date.now(); this.fails = 0; }   // khung mốc đã kèm SPS/PPS ở đầu; ra được mốc = tiến trình lành
       for (const c of this.clients) {
         if (!c.ready) { if (!key) continue; c.ready = true; }   // chờ khung mốc mới bắt đầu
         try { c.onUnit(unit, key); } catch (_) {}
@@ -287,17 +309,17 @@ class Encoder {
     this.clients.add(c);
     this.offAt = 0;
     this.start();
-    /* Khung mốc thưa (10 giây) rất tiết kiệm, nhưng khách mới vào phải chờ tới khung mốc
-       mới xem được. Nên có người vào là khởi động lại bộ mã hoá — nó phát khung mốc ngay lập tức.
-       Khách đang xem cũng nhận khung mốc đó, hoàn toàn vô hại. Mỗi máy thường chỉ 0–1 khách
-       nên chuyện này rất hiếm khi xảy ra. */
-    // lastKeyAt != 0 nghĩa là bộ mã hoá đã chạy và đã ra khung mốc -> khách mới vào thì
-    // khởi động lại để có khung mốc NGAY, khỏi ngồi chờ tới mốc kế tiếp (đo được chờ 6,5 giây).
-    if (this.proc && this.lastKeyAt && Date.now() - this.lastKeyAt > 1500) {
-      this.restarting = true;
-      this.lastHash = '';
-      try { this.proc.stdin.end(); } catch (_) {}
-      try { this.proc.kill('SIGKILL'); } catch (_) {}
+    /* Khách mới cần khung mốc mới xem được. Với ffmpeg qua ống, cách duy nhất ép khung mốc là khởi
+       động lại tiến trình — nhưng bộ mã hoá DÙNG CHUNG: khởi động lại là MỌI khách đang xem cùng nhận
+       lại khung mốc ~119 KB và chịu một nhịp khựng. Trước đây cứ có người vào là giết ffmpeg vô điều
+       kiện; nhiều khách vào/ra hoặc đổi mức nét liên tục thành bão khởi động lại.
+       Nay chỉ ép khi: (a) không ai khác đang xem — chẳng ai bị ảnh hưởng; hoặc (b) khung mốc tự nhiên
+       kế tiếp còn xa hơn KEY_WAIT_MAX. Còn gần thì đợi: khách vẫn thấy ảnh tĩnh (poster) bên dưới.
+       requestKey() có khoá 1,2s + cờ restarting -> nhiều người vào dồn dập cũng chỉ tốn 1 lần. */
+    if (this.proc && this.lastKeyAt) {
+      const gopMs = ((this.prof.gop || GOP) / FPS) * 1000;
+      const untilNext = gopMs - (Date.now() - this.lastKeyAt);
+      if (this.clients.size === 1 || untilNext > KEY_WAIT_MAX) this.requestKey();
     }
     // Cho thấy hình NGAY bằng 1 ảnh tĩnh, khỏi ngồi nhìn màn trống tới khi có khung mốc.
     if (!c.onPoster) return;
@@ -311,20 +333,26 @@ class Encoder {
 
   /** Xin một khung mốc NGAY (dùng khi người xem bị nghẽn phải phát lại từ đầu).
       Không có hàm này thì họ phải chờ tới khung mốc kế tiếp — tới 5 giây không thấy gì. */
+  /** @returns {boolean} true = đã khởi động lại; false = bị khoá (vừa có mốc / đang khởi động lại), gọi lại sau. */
   requestKey() {
-    if (!this.proc || this.restarting) return;
-    if (Date.now() - this.lastKeyAt < 1200) return;      // vừa có khung mốc rồi, khỏi
+    if (!this.proc || this.restarting) return false;
+    if (Date.now() - this.lastKeyAt < 1200) return false; // vừa có khung mốc rồi, khỏi
     this.restarting = true;
     try { this.proc.stdin.end(); } catch (_) {}
     try { this.proc.kill('SIGKILL'); } catch (_) {}
+    return true;
   }
 
   removeClient(c) { this.clients.delete(c); if (!this.clients.size) this.offAt = Date.now(); }
 
   stop() {
+    if (this.stopped) return;
     this.stopped = true;
-    if (this.proc) { try { this.proc.stdin.end(); } catch (_) {} try { this.proc.kill('SIGKILL'); } catch (_) {} this.proc = null; }
+    if (this.proc) { const p = this.proc; this.proc = null; try { p.stdin.end(); } catch (_) {} try { p.kill('SIGKILL'); } catch (_) {} }
     encoders.delete(this.d.id + ':' + this.profKey);
+    // Còn người xem mà phải tắt (ffmpeg hỏng liên tiếp / tắt server) -> báo để họ tự rơi về đường ảnh rời
+    const cs = [...this.clients]; this.clients.clear();
+    for (const c of cs) { if (typeof c.onStop === 'function') { try { c.onStop(this); } catch (_) {} } }
   }
 }
 

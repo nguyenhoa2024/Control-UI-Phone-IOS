@@ -2184,7 +2184,7 @@ function caOpenScript(prefill, forceIds) {
           </div>
           <select class="ca-cd-in ca-run-sel" hidden><option value="">— Đang tải danh sách… —</option></select>
         </div>
-        <div class="ca-lua-hint">Chọn file: chạy thẳng file đã đồng bộ trên máy. Để trống: dán code bên dưới.</div>
+        <div class="ca-lua-hint">Chọn file: Chạy sẽ tự gửi bản mới nhất xuống máy rồi chạy (không cần Gửi file trước). Để trống: dán code bên dưới.</div>
       </div>
       <textarea class="ca-code" spellcheck="false" placeholder="-- Dán mã Lua XXTouch tại đây (chạy trên ${ids.length} máy đã chọn)"></textarea>
       <div class="ca-modal-f">
@@ -2192,7 +2192,7 @@ function caOpenScript(prefill, forceIds) {
         <span class="ca-modal-sp"></span>
         <button class="ca-tb ca-modal-cancel">${caIco('x')}<span>Huỷ</span></button>
         <button class="ca-tb ca-modal-push" title="Chỉ GỬI file xuống ${ids.length} máy, KHÔNG chạy — máy đang bận chạy code XTouch vẫn nhận được">${caIco('upload')}<span>Gửi file (${ids.length})</span></button>
-        <button class="ca-tb ca-modal-run">${caIco('play')}<span>Chạy (${ids.length})</span></button>
+        <button class="ca-tb ca-modal-run" title="Chọn file: tự gửi bản mới nhất xuống máy rồi chạy. Dán code: chạy thẳng mã bên dưới">${caIco('play')}<span>Chạy (${ids.length})</span></button>
       </div>
     </div>`;
   document.body.appendChild(ov);
@@ -2245,18 +2245,20 @@ async function caRunLua(ids, code) {
     toast('Đã chạy Lua: ' + ok + '/' + rs.length + ' máy' + (busy ? ' · ' + busy + ' đang bận' : ''), ok ? 'ok' : 'warn');
   } catch (e) { toast('Chạy Lua lỗi: ' + (e.message || ''), 'err'); }
 }
-/* Chạy THẲNG 1 file .lua đã đồng bộ trên máy (PUT /api/script/selected + POST /api/script/run của XXTouch).
-   Khác caRunLua: không đẩy nội dung file đi, require/dofile file anh em vẫn chạy. */
+/* Chạy 1 file .lua trong Lua Files: server TỰ so md5 với bản trên máy, khác thì gửi bản mới nhất
+   (file API, không đụng script đang chạy) rồi PUT /api/script/selected + POST /api/script/run.
+   Khác caRunLua: require/dofile file anh em vẫn chạy vì file nằm đúng kho scripts trên máy. */
 async function caRunLuaFile(ids, path) {
   const nm = path.split('/').pop();
   try {
-    // 25s: máy chưa có file thì lệnh này còn phải UPLOAD trước khi chạy
+    // 25s: máy chưa có bản mới thì lệnh này còn phải GỬI FILE trước khi chạy
     const out = await deviceCommandManager.execute('script.runFile', ids, { path }, { timeout: 25000 });
     const s = out.summary || {}; const bad = (s.error || 0) + (s.timeout || 0);
     const rs = out.results || [];
     const up = rs.filter((r) => r.status === 'success' && r.data && r.data.uploaded).length;
+    const same = rs.filter((r) => r.status === 'success' && r.data && r.data.synced === 'same').length;
     const inl = rs.filter((r) => r.status === 'success' && r.data && r.data.mode === 'inline').length;
-    let extra = ''; if (up) extra += ' · ⬆ upload ' + up; if (inl) extra += ' · inline ' + inl;
+    let extra = ''; if (up) extra += ' · ⬆ đã gửi bản mới ' + up; if (same) extra += ' · đã có sẵn ' + same; if (inl) extra += ' · inline ' + inl;
     toast('Chạy ' + nm + ': ' + (s.success || 0) + '/' + (out.total || ids.length) + ' máy' + extra + (bad ? ' · ' + bad + ' lỗi' : ''), s.success ? 'ok' : 'warn');
     const first = rs.find((r) => r.status === 'error' || r.status === 'timeout');
     if (first && first.error) toast(String(first.host || first.deviceId) + ': ' + first.error.message, 'err');
@@ -2497,6 +2499,8 @@ async function renderRegSetting(c) {
   try { data = await api('/reg/settings'); } catch (e) { c.innerHTML = `<div class="alert alert-danger">${esc(e.message)}</div>`; return; }
   const st = ((data && data.methods) || []).map((m) => ({ key: m.key, label: m.label, enabled: !!m.enabled }));
   let regAccount = !!(data && data.regAccount);
+  // Công tắc thứ hai, độc lập: cho phép phone KHÔI PHỤC tài khoản.
+  let restoreAccount = !!(data && data.restoreAccount);
   c.innerHTML = `
     <div class="reg-wrap">
       <div class="reg-master ${regAccount ? 'on' : 'off'}">
@@ -2509,6 +2513,16 @@ async function renderRegSetting(c) {
           <button class="reg-switch ${regAccount ? 'on' : ''}" data-master aria-label="Bật/tắt Reg Account"><span class="reg-switch-knob"></span></button>
         </div>
       </div>
+    <div class="reg-master ${restoreAccount ? 'on' : 'off'}" data-card="restore">
+      <div class="reg-master-l">
+        <div class="reg-master-title"><i class="bi bi-arrow-counterclockwise"></i> Restore Account</div>
+        <div class="reg-master-sub">Bật/Tắt cho phép phone khôi phục tài khoản</div>
+      </div>
+      <div class="reg-master-r">
+        <span class="reg-master-state">${restoreAccount ? 'ĐANG BẬT' : 'ĐANG TẮT'}</span>
+        <button class="reg-switch ${restoreAccount ? 'on' : ''}" data-restore aria-label="Bật/tắt Restore Account"><span class="reg-switch-knob"></span></button>
+      </div>
+    </div>
 
       <div class="reg-head"><i class="bi bi-shield-check"></i> Server Mail — chọn phương thức verify</div>
       <div class="reg-sub">Bấm để BẬT (<b class="text-success">xanh</b>) / TẮT (<b class="text-danger">đỏ</b>). Cái nào TẮT sẽ <b>không</b> trả về cho phone.</div>
@@ -2519,13 +2533,29 @@ async function renderRegSetting(c) {
       </div>
     </div>`;
   const px = $('#pageExtra'); if (px) px.innerHTML = '<span class="badge badge-on"><i class="bi bi-shield-check"></i> Setting REG</span>';
-  const save = async () => { try { await api('/reg/settings', { method: 'POST', body: { regAccount, methods: st } }); toast('Đã lưu', 'ok'); return true; } catch (e) { toast('Lưu lỗi: ' + e.message, 'err'); return false; } };
+  const save = async () => { try { await api('/reg/settings', { method: 'POST', body: { regAccount, restoreAccount, methods: st } }); toast('Đã lưu', 'ok'); return true; } catch (e) { toast('Lưu lỗi: ' + e.message, 'err'); return false; } };
   // Công tắc tổng Reg Account
-  const msw = c.querySelector('.reg-switch'), wrap = c.querySelector('.reg-master');
+  // Chọn ĐÍCH DANH, không lấy "cái đầu tiên" — nay có hai thẻ nên lấy nhầm là hỏng.
+  const msw = c.querySelector('[data-master]'), wrap = msw && msw.closest('.reg-master');
   const paintMaster = () => { if (msw) msw.classList.toggle('on', regAccount); if (wrap) { wrap.classList.toggle('on', regAccount); wrap.classList.toggle('off', !regAccount); const s = wrap.querySelector('.reg-master-state'); if (s) s.textContent = regAccount ? 'ĐANG BẬT' : 'ĐANG TẮT'; } };
   if (msw) msw.addEventListener('click', async () => {
     const prev = regAccount; regAccount = !regAccount; paintMaster();
     if (!(await save())) { regAccount = prev; paintMaster(); }
+  });
+
+  // Công tắc Restore Account — cùng cách làm: đổi ngay cho mượt tay, lưu hỏng thì trả lại.
+  const rsw = c.querySelector('[data-restore]'), rwrap = c.querySelector('[data-card="restore"]');
+  const paintRestore = () => {
+    if (rsw) rsw.classList.toggle('on', restoreAccount);
+    if (rwrap) {
+      rwrap.classList.toggle('on', restoreAccount); rwrap.classList.toggle('off', !restoreAccount);
+      const s = rwrap.querySelector('.reg-master-state');
+      if (s) s.textContent = restoreAccount ? 'ĐANG BẬT' : 'ĐANG TẮT';
+    }
+  };
+  if (rsw) rsw.addEventListener('click', async () => {
+    const prev = restoreAccount; restoreAccount = !restoreAccount; paintRestore();
+    if (!(await save())) { restoreAccount = prev; paintRestore(); }
   });
   // Toggle phương thức verify
   c.querySelectorAll('.reg-tog').forEach((btn) => btn.addEventListener('click', async () => {

@@ -94,7 +94,7 @@ async function insertDevice(b) {
   // Không nhập mật khẩu web -> TỰ SINH ngẫu nhiên (trả về để admin cấp cho khách)
   const autoPw = !b.web_password;
   const webPw = autoPw ? crypto.randomPassword(10) : String(b.web_password);
-  const webHash = bcrypt.hashSync(webPw, 10);
+  const webHash = await bcrypt.hash(webPw, 10); // async: ~100ms/lần, KHÔNG chặn event loop (add-bulk tới 512 máy)
   const webEnc = crypto.encrypt(webPw);
 
   const r = await db.run(
@@ -222,7 +222,7 @@ async function update(req, res) {
   setIf('note', b.note);
   if (b.vnc_password) setIf('vnc_password_enc', crypto.encrypt(b.vnc_password));
   if (b.web_password) {                          // đổi mật khẩu web ngay trong form Sửa
-    setIf('web_password_hash', bcrypt.hashSync(b.web_password, 10));
+    setIf('web_password_hash', await bcrypt.hash(b.web_password, 10));
     setIf('web_password_enc', crypto.encrypt(b.web_password));
   }
 
@@ -257,7 +257,7 @@ async function changePassword(req, res) {
   }
   const id = d.id;
   await db.run('UPDATE devices SET web_password_hash=?, web_password_enc=?, updated_at=? WHERE id=?',
-    [bcrypt.hashSync(web_password, 10), crypto.encrypt(web_password), Date.now(), id]);
+    [await bcrypt.hash(web_password, 10), crypto.encrypt(web_password), Date.now(), id]);
   // Thu hồi mọi phiên + kick viewer => khách cũ mất quyền ngay
   await sessions.kickDevice(id, 'change_password');
   await db.run('UPDATE sessions SET revoked=1 WHERE device_id=?', [id]);
@@ -273,7 +273,7 @@ async function randomPassword(req, res) {
   const id = d.id;
   const pw = crypto.randomPassword(10);
   await db.run('UPDATE devices SET web_password_hash=?, web_password_enc=?, updated_at=? WHERE id=?',
-    [bcrypt.hashSync(pw, 10), crypto.encrypt(pw), Date.now(), id]);
+    [await bcrypt.hash(pw, 10), crypto.encrypt(pw), Date.now(), id]);
   await sessions.kickDevice(id, 'random_password');
   await db.run('UPDATE sessions SET revoked=1 WHERE device_id=?', [id]);
   await logger.info('random_password', { deviceId: id, message: d.name, ip: req.ip });
@@ -335,7 +335,7 @@ async function createLink(req, res) {
   if (genPw) {
     password = crypto.randomPassword(10);
     await db.run('UPDATE devices SET web_password_hash=?, web_password_enc=?, updated_at=? WHERE id=?',
-      [bcrypt.hashSync(password, 10), crypto.encrypt(password), now, d.id]);
+      [await bcrypt.hash(password, 10), crypto.encrypt(password), now, d.id]);
     // Khoá khách cũ đang xem bằng mật khẩu cũ: đóng WS điều khiển + revoke phiên + XOÁ CACHE (đá ra NGAY)
     await sessions.kickDevice(d.id, 'change_password');
     await db.run('UPDATE sessions SET revoked=1 WHERE device_id=?', [d.id]);
@@ -438,21 +438,28 @@ async function connectTokens(req, res) {
   if (!ids.length) return res.status(400).json({ ok: false, error: 'Thiếu danh sách thiết bị.' });
   const now = Date.now();
   const ttl = Math.max(300, config.security.sessionTimeout || 3600);
-  const out = [];
-  for (const ref of ids) {
-    const d = await models.resolveDevice(ref);
-    if (!d || !d.enabled || d.screen_type !== 'xxxviewcontrol') continue;
-    // Dọn token điều khiển CŨ của máy này CHỈ khi đã HẾT HẠN/thu hồi (không đụng phiên đang dùng -> không đứt điều khiển)
-    await db.run("DELETE FROM sessions WHERE device_id=? AND user_agent='sync-control' AND (revoked=1 OR expires_at < ?)", [d.id, now]);
-    const sid = crypto.randomToken(16);
+  const ip = req.clientIp || req.ip;
+  /* Trước đây mỗi máy 3 câu SQL tuần tự (resolve + DELETE + INSERT): 300 máy = 900 lượt.
+     Nay: 1 SELECT IN(...) cho cả danh sách, 1 DELETE gom, N INSERT trong 1 transaction. */
+  const seen = new Set();
+  const devs = (await models.resolveDevices(ids))
+    .filter((d) => d && d.enabled && d.screen_type === 'xxxviewcontrol' && !seen.has(d.id) && seen.add(d.id));
+  // Dọn token điều khiển CŨ CHỈ khi đã HẾT HẠN/thu hồi (không đụng phiên đang dùng -> không đứt điều khiển)
+  for (let k = 0; k < devs.length; k += 400) {
+    const chunk = devs.slice(k, k + 400).map((d) => d.id);
     await db.run(
-      'INSERT INTO sessions (sid, device_id, created_at, expires_at, ip, user_agent, revoked) VALUES (?,?,?,?,?,?,0)',
-      [sid, d.id, now, now + ttl * 1000, req.clientIp || req.ip, 'sync-control']
+      `DELETE FROM sessions WHERE user_agent='sync-control' AND (revoked=1 OR expires_at < ?) AND device_id IN (${chunk.map(() => '?').join(',')})`,
+      [now, ...chunk]
     );
-    const token = clientToken.sign({ sid, deviceId: d.id, slug: d.slug, vo: 0, uh: 1, adm: 1 }, ttl);
-    out.push({ id: d.id, slug: d.slug, name: d.name, token });
   }
-  await logger.info('sync_control', { message: `admin điều khiển đồng bộ ${out.length} máy`, ip: req.clientIp || req.ip });
+  const rows = [], out = [];
+  for (const d of devs) {
+    const sid = crypto.randomToken(16);
+    rows.push([sid, d.id, now, now + ttl * 1000, ip, 'sync-control']);
+    out.push({ id: d.id, slug: d.slug, name: d.name, token: clientToken.sign({ sid, deviceId: d.id, slug: d.slug, vo: 0, uh: 1, adm: 1 }, ttl) });
+  }
+  await db.runMany('INSERT INTO sessions (sid, device_id, created_at, expires_at, ip, user_agent, revoked) VALUES (?,?,?,?,?,?,0)', rows);
+  await logger.info('sync_control', { message: `admin điều khiển đồng bộ ${out.length} máy`, ip });
   res.json({ ok: true, devices: out, ttl });
 }
 

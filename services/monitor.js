@@ -78,9 +78,10 @@ async function tick() {
       // Thiết bị bị vô hiệu hóa => coi như offline, không probe
       const res = d.enabled ? await probe(d.host, probePort) : { online: false, ping: null };
       const newStatus = res.online ? 'online' : 'offline';
-      if (newStatus === 'online') { try { require('./shot-cache').revive(dev.id); } catch (_) {} } // máy lên lại -> cho lấy ảnh ngay, khỏi đợi hết nghỉ
 
       if (newStatus !== d.status) {
+        // Máy vừa lên lại -> xoá thời gian nghỉ ở shot-cache để lưới/Live Screen lấy ảnh NGAY, khỏi đợi hết 5s phạt
+        if (newStatus === 'online') { try { require('./shot-cache').revive(d.id); } catch (_) {} }
         // CHỈ ghi DB khi ĐỔI trạng thái (không ghi last_ping mỗi tick -> tránh ghi WAL đồng bộ liên tục).
         await db.run('UPDATE devices SET status=?, last_ping=? WHERE id=?', [newStatus, res.ping, d.id]);
         if (io) io.to('admins').emit('device_status', { id: d.id, status: newStatus, ping: res.ping });

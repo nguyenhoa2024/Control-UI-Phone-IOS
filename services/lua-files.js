@@ -112,7 +112,12 @@ function commit(changed, user) {
 }
 
 /* ------------------------------ Quét đĩa ------------------------------ */
-function walkDisk() {
+/**
+ * Quét kho. `known` = meta.files: file có size + mtime KHỚP bản đã ghi thì dùng lại checksum cũ,
+ * KHÔNG đọc lại nội dung. Trước đây mỗi lần admin mở trang Lua là đọc + băm SHA-256 TOÀN BỘ kho
+ * (đồng bộ, chặn event loop) — kho vài nghìn file là giật cả server. Nay chỉ tốn 1 stat/file.
+ */
+function walkDisk(known) {
   const out = [];
   function rec(dirAbs, prefix) {
     let ents = [];
@@ -123,7 +128,16 @@ function walkDisk() {
       const abs = path.join(dirAbs, e.name);
       if (e.isDirectory()) rec(abs, rel);
       else if (e.isFile() && ALLOW_EXT.test(e.name)) {
-        try { const buf = fs.readFileSync(abs); out.push({ rel, size: buf.length, checksum: sha256(buf) }); } catch (_) {}
+        try {
+          const st = fs.statSync(abs);
+          const cur = known && known[rel];
+          if (cur && cur.checksum && cur.size === st.size && cur.mtimeMs === st.mtimeMs) {
+            out.push({ rel, size: cur.size, checksum: cur.checksum, mtimeMs: st.mtimeMs });
+            continue;
+          }
+          const buf = fs.readFileSync(abs);
+          out.push({ rel, size: buf.length, checksum: sha256(buf), mtimeMs: st.mtimeMs });
+        } catch (_) {}
       }
     }
   }
@@ -138,20 +152,23 @@ function walkDisk() {
  */
 function reconcile(user) {
   const m = loadMeta();
-  const disk = walkDisk();
+  const disk = walkDisk(m.files);
   const diskMap = {}; disk.forEach((d) => { diskMap[d.rel] = d; });
   const changed = [];
+  let touched = false;   // chỉ ghi thêm mtime (không đổi nội dung) -> lưu meta nhưng KHÔNG tăng version
   // add / update
   for (const d of disk) {
     const cur = m.files[d.rel];
-    if (!cur) { m.files[d.rel] = { version: 1, size: d.size, checksum: d.checksum, updatedAt: nowIso() }; changed.push({ path: d.rel, action: 'add' }); }
-    else if (cur.checksum !== d.checksum) { m.files[d.rel] = { version: (cur.version || 0) + 1, size: d.size, checksum: d.checksum, updatedAt: nowIso() }; changed.push({ path: d.rel, action: 'update' }); }
+    if (!cur) { m.files[d.rel] = { version: 1, size: d.size, checksum: d.checksum, mtimeMs: d.mtimeMs, updatedAt: nowIso() }; changed.push({ path: d.rel, action: 'add' }); }
+    else if (cur.checksum !== d.checksum) { m.files[d.rel] = { version: (cur.version || 0) + 1, size: d.size, checksum: d.checksum, mtimeMs: d.mtimeMs, updatedAt: nowIso() }; changed.push({ path: d.rel, action: 'update' }); }
+    else if (cur.mtimeMs !== d.mtimeMs || cur.size !== d.size) { cur.mtimeMs = d.mtimeMs; cur.size = d.size; touched = true; }
   }
   // delete (có trong meta nhưng mất trên đĩa)
   for (const rel of Object.keys(m.files)) {
     if (!diskMap[rel]) { delete m.files[rel]; changed.push({ path: rel, action: 'delete' }); }
   }
   if (changed.length) commit(changed, user || 'system');
+  else if (touched) saveMeta();
   return m;
 }
 

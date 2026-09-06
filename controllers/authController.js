@@ -56,10 +56,10 @@ async function changeAccount(req, res) {
     return res.status(400).json({ ok: false, error: 'Mật khẩu mới tối thiểu 6 ký tự.' });
   }
   const admin = await db.get('SELECT * FROM admins WHERE id=?', [req.admin.uid]);
-  if (!admin || !bcrypt.compareSync(oldPassword || '', admin.password_hash)) {
+  if (!admin || !(await bcrypt.compare(oldPassword || '', admin.password_hash))) {
     return res.status(401).json({ ok: false, error: 'Mật khẩu hiện tại không đúng.' });
   }
-  const hash = bcrypt.hashSync(newPassword, 10);
+  const hash = await bcrypt.hash(newPassword, 10);
   await db.run('UPDATE admins SET password_hash=? WHERE id=?', [hash, admin.id]);
   await logger.info('admin_password_changed', { message: `admin=${admin.username}`, ip: req.clientIp || req.ip });
   res.json({ ok: true });

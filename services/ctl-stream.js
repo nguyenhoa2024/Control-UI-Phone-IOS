@@ -64,13 +64,13 @@ function attachCtl(socket) {
     vEnc = null; vClient = null; vStall = false; vUnacked = 0;
   }
 
-  async function vAttach(id) {
+  async function vAttach(id, manual) {
     if (vBusy) return true;                     // đang gắn dở -> khỏi gắn chồng (ctl:sub gọi dồn)
     vBusy = true;
-    try { return await vAttachInner(id); } finally { vBusy = false; }
+    try { return await vAttachInner(id, manual); } finally { vBusy = false; }
   }
 
-  async function vAttachInner(id) {
+  async function vAttachInner(id, manual) {
     let d = null;
     try { d = await models.resolveDevice(id); } catch (_) {}
     if (!d || !d.enabled) return false;
@@ -81,6 +81,12 @@ function attachCtl(socket) {
     vAckAt = Date.now();
     vClient = {
       onPoster: (jpeg) => { try { socket.emit('ctl:poster', jpeg); } catch (_) {} },
+      // Bộ mã hoá tắt hẳn (ffmpeg hỏng liên tiếp) -> rơi về đường ảnh rời, admin không bị đứng hình
+      onStop: () => {
+        if (vEnc !== e) return;
+        vDetach();
+        if (!dead) { sub = { id, manual: manual || null }; lastAck = Date.now(); if (!running) loop(); }
+      },
       onUnit: (unit, key) => {
         // Trình duyệt im lặng quá lâu -> ngừng, chờ khung mốc mới phát tiếp.
         // KHÔNG được bỏ khung giữa chừng: khung thường dựa vào khung trước, bỏ là vỡ hình.
@@ -96,7 +102,8 @@ function attachCtl(socket) {
           if (!key) {
             // Xin khung mốc ĐÚNG MỘT LẦN cho mỗi lần nghẽn. Gọi mỗi khung thì mạng xấu kéo dài
             // sẽ khởi động lại ffmpeg liên tục (mỗi lần là một tiến trình mới) — rất tốn.
-            if (!vAsked && vEnc) { vAsked = true; vEnc.requestKey(); }
+            // requestKey() trả false khi đang bị khoá -> thử lại ở khung sau, không đặt vAsked oan
+            if (!vAsked && vEnc) { vAsked = !!vEnc.requestKey(); }
             return;
           }
           vStall = false; vAsked = false; vUnacked = 0;
@@ -159,7 +166,7 @@ function attachCtl(socket) {
     // Trình duyệt báo có WebCodecs -> đi đường H.264, tắt hẳn đường ảnh rời cho khỏi chạy 2 luồng
     if (p.h264 && h264.available()) {
       sub = null; inflight.clear();
-      vAttach(id).then((ok) => { if (!ok) { sub = { id, manual }; lastAck = Date.now(); if (!running) loop(); } });
+      vAttach(id, manual).then((ok) => { if (!ok) { sub = { id, manual }; lastAck = Date.now(); if (!running) loop(); } });
       return;
     }
     vDetach();

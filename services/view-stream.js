@@ -344,13 +344,17 @@ function attach(ws, ctx, d, ip, ua, qual) {
            Xin khung mốc NGAY, đúng một lần cho mỗi lần nghẽn -> treo còn ~0,3 giây.
            (Đường admin đã có cơ chế này từ mục 39; đường khách thì tôi quên làm.) */
         if (!key) {
-          if (!asked && enc) { asked = true; try { enc.requestKey(); } catch (_) {} }
+          // requestKey() trả false khi đang bị khoá (vừa có mốc/đang khởi động lại) -> thử lại ở khung sau,
+          // không đặt asked=true oan rồi ngồi chờ tới mốc tự nhiên (5s với hồ sơ chỉ-xem).
+          if (!asked && enc) { try { asked = !!enc.requestKey(); } catch (_) {} }
           dropped++; return;
         }
         stalled = false; asked = false;
       }
       if (send(key ? 1 : 2, unit)) sent++;
     },
+    // Bộ mã hoá tắt hẳn (ffmpeg hỏng liên tiếp) -> đóng kênh; trang khách tự rơi về ảnh rời rồi thử lại H.264
+    onStop: () => close(),
   };
 
   enc.addClient(client);
@@ -373,7 +377,7 @@ function attach(ws, ctx, d, ip, ua, qual) {
     if (!alive) return;
     alive = false;
     clearInterval(beat);
-    enc.removeClient(client);
+    try { enc.removeClient(client); } catch (_) {}
     try { sessions.dropSnapshotViewer(ctx.sid); } catch (_) {}
     try { ws.close(); } catch (_) {}
   };
