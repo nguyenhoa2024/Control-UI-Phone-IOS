@@ -42,3 +42,6 @@ database/backup/
 # Dữ liệu chạy thật khác
 database/lua-meta.json
 research/go-bench/hosts.txt
+
+# noVNC do postinstall (scripts/copy-novnc.js) sinh ra tu node_modules -> khong commit
+public/novnc/
