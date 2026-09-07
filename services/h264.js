@@ -66,7 +66,10 @@ const FPS = 25;                    // nhịp lấy ảnh từ phone (LAN đo đ�
    vào từng khung: không còn khung mốc định kỳ, bitrate phẳng, hết đứng. Đổi lại: chỉ có IDR lúc khởi động,
    nên khách mới vào / giải mã lỗi phải xin khung mốc (requestKey -> khởi động lại bộ mã hoá). */
 const PROFILES = {
-  ctl:      { zoom: '0.55', crf: 28, maxrate: '560k',  bufsize: '900k',  gop: 50, ir: true },   // cửa sổ admin cũng đi qua tên miền -> cùng hưởng
+  /* bufsize = maxrate (cửa sổ VBV 1 giây): đo lúc VUỐT qua tên miền, bufsize 900k cho phép khung phình tới
+     16 KB rồi dồn qua đường lên -> khoảng trống 150–320 ms giữa hai khung ngay giữa cú vuốt ("khựng");
+     mức Mượt (420k/500k) chỉ còn 116–163 ms. Siết VBV giữ khung lúc động nhỏ hơn, màn tĩnh không đổi (CRF lo). */
+  ctl:      { zoom: '0.55', crf: 28, maxrate: '560k',  bufsize: '560k',  gop: 50, ir: true },   // cửa sổ admin cũng đi qua tên miền -> cùng hưởng
   'v-muot': { zoom: '0.45', crf: 30, maxrate: '360k',  bufsize: '600k',  gop: 125, ir: true },
   'v-can':  { zoom: '0.55', crf: 28, maxrate: '560k',  bufsize: '900k',  gop: 125, ir: true },
   'v-net':  { zoom: '0.75', crf: 24, maxrate: '1100k', bufsize: '1800k', gop: 125, ir: true },
@@ -79,8 +82,8 @@ const PROFILES = {
   // Mức NỀN chỉ dành cho tự hạ (khách không chọn được): đường ~40 KB/s (3G/4G yếu) thì muot 52 KB/s vẫn kẹt
   'c-thap': { zoom: '0.38', crf: 32, maxrate: '240k',  bufsize: '300k',  gop: 50, ir: true },
   'c-muot': { zoom: '0.45', crf: 30, maxrate: '420k',  bufsize: '500k',  gop: 50, ir: true },
-  'c-can':  { zoom: '0.55', crf: 28, maxrate: '560k',  bufsize: '900k',  gop: 50, ir: true },
-  'c-net':  { zoom: '0.75', crf: 24, maxrate: '1200k', bufsize: '1400k', gop: 50, ir: true },
+  'c-can':  { zoom: '0.55', crf: 28, maxrate: '560k',  bufsize: '560k',  gop: 50, ir: true },
+  'c-net':  { zoom: '0.75', crf: 24, maxrate: '1200k', bufsize: '1200k', gop: 50, ir: true },
 };
 const DEFAULT_PROFILE = 'ctl';
 /* KHUNG MỐC PHẢI THẬT THƯA. Đo trên màn hình iOS thật (ảnh nguồn 80 KB):
@@ -265,7 +268,7 @@ class Encoder {
        tới 535ms độ trễ (đã đo) — chính là chỗ gây lag khi điều khiển.
        Video TRỰC TIẾP thì khung MỚI quan trọng hơn khung đúng thứ tự: quá hạn thì BỎ khung
        thiếu rồi đi tiếp, độ trễ cộng thêm bị chặn ở mức WAIT_MAX thay vì nửa giây. */
-    const WAIT_MAX = 70;
+    const WAIT_MAX = 70;   // đã thử 40: chạm->thấy LAN 195 -> 227 ms (tệ hơn) vì bỏ khung sinh khoảng trống 150–184 ms; giữ 70
     let waitFrom = 0;
     const flush = () => {
       for (;;) {

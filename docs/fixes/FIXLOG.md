@@ -1969,6 +1969,37 @@ Bóp 40 KB/s: ảnh tĩnh mở màn chỉ 10 KB mà 13–14 giây mới tới. V
 
 **Bài học:** (1) client Node đo "sạch" mà Chrome thật vẫn đứng → phải đo bằng đúng thứ người dùng dùng và ghi **gói đến ngay sau** mỗi khoảng đứng, nhờ đó mới thấy chữ `MỐC`; (2) lỗi `tail` đã có từ lâu nhưng bị mốc định kỳ che ("chờ 2s" thay vì kẹt) — bỏ mốc định kỳ làm nó lộ ra, đó là điều tốt.
 
+### 65. "Đỡ nhiều nhưng điều khiển vẫn chưa mượt lắm" — đo lúc ĐANG ĐỘNG và độ trễ chạm→thấy
+
+Mọi phép đo ở #63–64 là màn hình **tĩnh**. Lần này Chrome thật **vuốt trang chủ** máy 225 (6 cú vuốt trái/phải xen kẽ,
+rồi 12 cú dồn dập), so pixel từng khung giải mã để lấy thời điểm hình **thật sự đổi** (`measure-latency.js`).
+
+#### Số đo ban đầu
+| | LAN | qua tên miền |
+|---|---|---|
+| Chạm → hình đổi (trung vị) | **190 ms** | **308 ms** |
+| Khoảng trống lớn nhất giữa 2 khung LÚC ĐỘNG | 50–166 ms | **150–320 ms** ← "khựng" giữa cú vuốt |
+| Băng thông 1,5 s đầu cú vuốt | ~100 KB, gói to nhất 6–15 KB | như LAN |
+
+Phone chụp cố định ~83 ms (zoom 0.45–0.75 như nhau, 0.35 còn chậm hơn) → phần 190 ms LAN gần như là trần
+của cách chụp-ảnh-rồi-mã-hoá. Phần +120 ms qua tên miền = 2 lượt tunnel (RTT WS 88 ms lúc đo).
+
+#### Đòn bẩy tìm được: cỡ khung lúc động
+Mức Mượt (420k) qua tên miền: khoảng trống lúc động chỉ 116–163 ms, độ trễ không đổi → **bitrate/cỡ khung**
+quyết định khựng lúc động, không phải nhịp hình.
+
+| Sửa | Kết quả (tên miền, mức Cân bằng) |
+|---|---|
+| `bufsize` 900k → **560k** (= maxrate, VBV 1 giây) cho `ctl`/`c-can`; `c-net` 1400k → 1200k | khoảng trống lúc động **109–200 ms** (trước 150–320), gói to nhất 5–10 KB, nét màn tĩnh không đổi (CRF lo) |
+| `view-stream.js`: **tự thích nghi theo RTT ack** (`sendTs` FIFO, rtt EWMA; >280 ms kéo dài 1,2 s → hạ 1 mức, <160 ms đủ lâu → nâng, thời gian chờ nâng nhân đôi mỗi lần lên-xuống, tối đa 5 phút) | vuốt liên tục 7,2 s: 65 KB/s, 171 khung không rớt, p90 112 ms, **max 162 ms**, không cần hạ mức. Bắt đúng trường hợp mà bộ hạ-theo-nghẽn (#63) đứng ngoài: khựng lúc động chưa bao giờ là "nghẽn" |
+| `WAIT_MAX` 70 → 40 (bộ sắp thứ tự ảnh) | **tệ hơn**: LAN 195 → 227 ms, bỏ khung sinh khoảng trống 150–184 ms → **hoàn lại 70** |
+
+#### Phần còn lại KHÔNG phải mã
+Cùng thời điểm cuối phiên: LAN vẫn 195 ms, nhưng RTT WS qua Cloudflare **161 ms** (dao động 89–233; đầu buổi 88)
+→ chạm→thấy qua tên miền 375 ms. Đường Cloudflare (VN ↔ HKG ↔ tunnel) thay đổi theo giờ; Control All qua tên miền
+chịu y hệt. Muốn xuống ~230 ms cho người dùng trong nước thì phải **bỏ qua Cloudflare** cho họ (mở cổng/IPv6 trực
+tiếp, hoặc VPS trong nước làm relay) — quyết định hạ tầng, không phải sửa mã.
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.

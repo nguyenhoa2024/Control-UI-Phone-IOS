@@ -332,6 +332,14 @@ function attach(ws, ctx, d, ip, ua, qual) {
      ackSeen: trang khách BẢN CŨ đang mở sẵn không gửi ack -> vẫn chạy như trước bằng bufferedAmount. */
   let unacked = 0, ackAt = Date.now(), ackSeen = false;
   const V_WIN = 24, V_STALL_MS = 3000;   // 3s: khung mốc ~55 KB trên đường 40 KB/s đã mất 1,5s mới tới, 2s là báo treo oan
+  /* ĐỘ TRỄ THẬT TỪNG KHUNG qua ack (như WebRTC/scrcpy). Đo lúc VUỐT qua tên miền: khung lúc động to hơn,
+     dồn qua đường lên -> khoảng trống 150–320 ms giữa hai khung = "khựng", trong khi nghẽn (stall) chưa hề
+     xảy ra nên bộ hạ-mức-theo-nghẽn đứng ngoài cuộc. Nay rtt = gửi -> khách báo nhận; phình quá RTT_BAD
+     kéo dài BAD_HOLD thì hạ 1 mức; êm dưới RTT_GOOD đủ lâu thì trả lại. Cứ lên-xuống thì lần chờ nâng
+     sau dài gấp đôi (tới 5 phút) để không dao động. LAN rtt ~2 ms nên không bao giờ đụng tới. */
+  const sendTs = [];                     // thời điểm gửi từng khung chưa ack (FIFO, cùng nhịp với unacked)
+  let rtt = 0, badSince = 0, goodSince = 0, upAfter = 20000;
+  const RTT_BAD = 280, RTT_GOOD = 160, BAD_HOLD = 1200, UP_MAX = 300000;
   /* TỰ HẠ MỨC KHI NGHẼN LẶP LẠI, TRẢ LẠI KHI ÊM — Control All chỉ có một mức nên không cần,
      khách thì có 3 mức mà bản cũ không tự đổi: đường xuống không kham nổi mức đang chọn là kẹt mãi. */
   let stallTimes = [], lastStall = 0, lastSwitch = 0, stallStart = 0;
@@ -347,7 +355,7 @@ function attach(ws, ctx, d, ip, ua, qual) {
     // "Thật" = kéo dài ≥300ms, HOẶC đã phải xin khung mốc (khởi động lại bộ mã hoá) — đường 40 KB/s đo được
     // khởi động lại mỗi 1–2s mà không hạ tiếp vì từng lần đều ngắn hơn 300ms.
     const real = (now - stallStart >= STALL_REAL_MS) || asked;
-    stalled = false; asked = false; unacked = 0;
+    stalled = false; asked = false; unacked = 0; sendTs.length = 0;
     if (!real) return;
     stallTimes.push(now); stallTimes = stallTimes.filter((t) => now - t < DOWN_WIN);
     const i = ORDER.indexOf(curQ);
@@ -355,7 +363,23 @@ function attach(ws, ctx, d, ip, ua, qual) {
   }
   function maybeUp(now) {
     const i = ORDER.indexOf(curQ), p = ORDER.indexOf(pick);
-    if (i < p && now - lastStall > UP_AFTER && now - lastSwitch > SWITCH_GAP) switchProfile(ORDER[i + 1], true);
+    if (i < p && now - lastStall > UP_AFTER && now - lastSwitch > SWITCH_GAP && (!rtt || rtt < RTT_GOOD) && (!goodSince || now - goodSince > upAfter)) switchProfile(ORDER[i + 1], true);
+  }
+  function onAck(n, now) {
+    for (let k = 0; k < n && sendTs.length; k++) {
+      const sample = Math.min(4000, Math.max(1, now - sendTs.shift()));
+      rtt = rtt ? rtt * 0.7 + sample * 0.3 : sample;
+    }
+    if (rtt > RTT_BAD) {
+      goodSince = 0;
+      if (!badSince) badSince = now;
+      else if (now - badSince > BAD_HOLD) {
+        badSince = 0;
+        const i = ORDER.indexOf(curQ);
+        if (i > 0 && now - lastSwitch > SWITCH_GAP) { switchProfile(ORDER[i - 1], true); upAfter = Math.min(UP_MAX, upAfter * 2); }
+      }
+    } else if (rtt < RTT_GOOD) { badSince = 0; if (!goodSince) goodSince = now; }
+    else badSince = 0;
   }
 
   // Giữ bộ đếm "khách đang xem" y như hồi kéo snapshot, để Live Screen hiện đúng
@@ -397,8 +421,8 @@ function attach(ws, ctx, d, ip, ua, qual) {
         }
         stallOver(now);
       }
-      if (send(key ? 1 : 2, unit)) { sent++; unacked++; }
-      if (key) maybeUp(now);            // mỗi khung mốc xét một lần: êm đủ lâu thì trả lại mức khách chọn
+      if (send(key ? 1 : 2, unit)) { sent++; unacked++; if (sendTs.length < 200) sendTs.push(now); }
+      if ((sent & 31) === 0) maybeUp(now);   // ~1,3s xét một lần (intra-refresh không còn khung mốc định kỳ để bám)
     },
     // Bộ mã hoá tắt hẳn (ffmpeg hỏng liên tiếp) -> đóng kênh; trang khách tự rơi về ảnh rời rồi thử lại H.264
     onStop: () => close(),
@@ -415,7 +439,7 @@ function attach(ws, ctx, d, ip, ua, qual) {
     if (!e2) return;                      // chạm trần bộ mã hoá -> giữ nguyên mức cũ
     try { enc.removeClient(client); } catch (_) {}
     profKey = next; enc = e2; curQ = q; stalled = false; asked = false; unacked = 0; ackAt = Date.now();
-    lastSwitch = Date.now();
+    lastSwitch = Date.now(); sendTs.length = 0; rtt = 0; badSince = 0; goodSince = 0;
     client.ready = false;
     enc.addClient(client);
     try { ws.send(JSON.stringify({ q: q, auto: auto ? 1 : 0 })); } catch (_) {}   // báo lại để nút hiện đúng
@@ -436,8 +460,10 @@ function attach(ws, ctx, d, ip, ua, qual) {
       const j = JSON.parse(String(m).slice(0, 200));
       if (!j) return;
       if (j.v != null) {               // khách báo đã nhận n khung
-        ackSeen = true; ackAt = Date.now();
-        unacked = Math.max(0, unacked - (Number(j.v) || 1));
+        const now = Date.now(), n = Number(j.v) || 1;
+        ackSeen = true; ackAt = now;
+        unacked = Math.max(0, unacked - n);
+        onAck(n, now);
         return;
       }
       if (j.k) {                       // khách giải mã lỗi -> xin khung mốc (intra-refresh không có mốc định kỳ để đợi)
