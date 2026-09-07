@@ -99,7 +99,7 @@ function handleUpgrade(req, socket, head) {
 // Phien CO DIEU KHIEN dung ho so khung moc day (c-*) de nghen xong hoi phuc nhanh;
 // phien chi xem dung ho so thua (v-*) cho tiet kiem bang thong.
 const QMAP_VIEW = { muot: 'v-muot', can: 'v-can', net: 'v-net' };
-const QMAP_CTL  = { muot: 'c-muot', can: 'c-can', net: 'c-net' };
+const QMAP_CTL  = { thap: 'c-thap', muot: 'c-muot', can: 'c-can', net: 'c-net' };   // thap: mức nền chỉ để tự hạ
 
 /* ===== ĐƯỜNG ĐIỀU KHIỂN CHO KHÁCH — ẢNH RỜI ĐẨY QUA WEBSOCKET =====
    Vì sao KHÔNG dùng H.264 ở đây: mã hoá video cộng thêm 100–150ms (lấy theo nhịp -> xếp thứ tự
@@ -313,8 +313,8 @@ function attach(ws, ctx, d, ip, ua, qual) {
   const QMAP = ctx.viewOnly ? QMAP_VIEW : QMAP_CTL;
   /* Duong KHACH tach hoan toan khoi duong admin: ho so rieng, tran bang thong rieng.
      Khach doi muc net -> doi sang bo ma hoa khac, khong dung chung voi cua so admin. */
-  const ORDER = ['muot', 'can', 'net'];
-  let pick = QMAP[qual] ? String(qual) : 'can';   // mức KHÁCH chọn = TRẦN; tự hạ khi nghẽn, trả lại khi êm
+  const ORDER = QMAP.thap ? ['thap', 'muot', 'can', 'net'] : ['muot', 'can', 'net'];
+  let pick = (QMAP[qual] && qual !== 'thap') ? String(qual) : 'can';   // mức KHÁCH chọn = TRẦN; tự hạ khi nghẽn, trả lại khi êm
   let curQ = pick;
   let profKey = QMAP[curQ];
   let enc = h264.forDevice(d, profKey);
@@ -331,21 +331,24 @@ function attach(ws, ctx, d, ip, ua, qual) {
      số khung "đang bay" trong V_WIN và coi im lặng quá V_STALL_MS là nghẽn.
      ackSeen: trang khách BẢN CŨ đang mở sẵn không gửi ack -> vẫn chạy như trước bằng bufferedAmount. */
   let unacked = 0, ackAt = Date.now(), ackSeen = false;
-  const V_WIN = 24, V_STALL_MS = 2000;
+  const V_WIN = 24, V_STALL_MS = 3000;   // 3s: khung mốc ~55 KB trên đường 40 KB/s đã mất 1,5s mới tới, 2s là báo treo oan
   /* TỰ HẠ MỨC KHI NGHẼN LẶP LẠI, TRẢ LẠI KHI ÊM — Control All chỉ có một mức nên không cần,
      khách thì có 3 mức mà bản cũ không tự đổi: đường xuống không kham nổi mức đang chọn là kẹt mãi. */
   let stallTimes = [], lastStall = 0, lastSwitch = 0, stallStart = 0;
   const DOWN_N = 2, DOWN_WIN = 10000, UP_AFTER = 30000, SWITCH_GAP = 3000;
   const STALL_REAL_MS = 300;      // nghẽn ngắn hơn = một khung mốc to vừa ghi vào socket, không phải mạng yếu
-  const STALL_LONG_MS = 3000;     // nghẽn không thoát nổi lâu thế này -> hạ mức ngay, khỏi đợi đủ 2 lần
+  const STALL_LONG_MS = 1500;     // nghẽn không thoát nổi lâu thế này -> hạ mức ngay, khỏi đợi đủ 2 lần (đo: 3s làm khách chờ 14s mới có hình)
   function noteStall(now) {
     if (!stalled) { stalled = true; lastStall = now; stallStart = now; return; }
     const i = ORDER.indexOf(curQ);
     if (now - stallStart > STALL_LONG_MS && i > 0 && now - lastSwitch > SWITCH_GAP) { stallTimes = []; switchProfile(ORDER[i - 1], true); }
   }
-  function stallOver(now) {       // vừa thoát nghẽn: chỉ nghẽn THẬT (đủ dài) mới tính vào quyết định hạ mức
+  function stallOver(now) {       // vừa thoát nghẽn: chỉ nghẽn THẬT mới tính vào quyết định hạ mức
+    // "Thật" = kéo dài ≥300ms, HOẶC đã phải xin khung mốc (khởi động lại bộ mã hoá) — đường 40 KB/s đo được
+    // khởi động lại mỗi 1–2s mà không hạ tiếp vì từng lần đều ngắn hơn 300ms.
+    const real = (now - stallStart >= STALL_REAL_MS) || asked;
     stalled = false; asked = false; unacked = 0;
-    if (now - stallStart < STALL_REAL_MS) return;
+    if (!real) return;
     stallTimes.push(now); stallTimes = stallTimes.filter((t) => now - t < DOWN_WIN);
     const i = ORDER.indexOf(curQ);
     if (stallTimes.length >= DOWN_N && i > 0 && now - lastSwitch > SWITCH_GAP) { stallTimes = []; switchProfile(ORDER[i - 1], true); }
@@ -437,7 +440,11 @@ function attach(ws, ctx, d, ip, ua, qual) {
         unacked = Math.max(0, unacked - (Number(j.v) || 1));
         return;
       }
-      if (j.q && QMAP[String(j.q)]) { pick = String(j.q); stallTimes = []; switchProfile(pick, false); }
+      if (j.k) {                       // khách giải mã lỗi -> xin khung mốc (intra-refresh không có mốc định kỳ để đợi)
+        if (enc) { try { enc.requestKey(); } catch (_) {} }
+        return;
+      }
+      if (j.q && QMAP[String(j.q)] && String(j.q) !== 'thap') { pick = String(j.q); stallTimes = []; switchProfile(pick, false); }
     } catch (_) {}
   });
 }

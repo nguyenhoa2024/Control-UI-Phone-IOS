@@ -118,6 +118,8 @@ function attachCtl(socket) {
   }
 
   socket.on('ctl:vack', () => { if (vUnacked > 0) vUnacked--; vAckAt = Date.now(); });
+  // Trình duyệt giải mã lỗi -> xin khung mốc (bộ mã hoá intra-refresh không có mốc định kỳ để đợi; requestKey tự khoá 1,2s)
+  socket.on('ctl:key', () => { if (vEnc) { try { vEnc.requestKey(); } catch (_) {} } });
 
   let sub = null, running = false, dead = false, lastHash = '';
   let devCache = null, devAt = 0;

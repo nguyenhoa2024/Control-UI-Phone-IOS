@@ -60,20 +60,27 @@ const FPS = 25;                    // nhịp lấy ảnh từ phone (LAN đo đ�
    NHƯNG mỗi lần nghẽn phải chờ khung mốc mới phát lại được — thưa quá thì màn hình
    đứng lâu ("bị treo"). Phiên CÓ ĐIỀU KHIỂN cần khung mốc dày để hồi phục nhanh;
    phiên chỉ ngồi xem thì để thưa cho tiết kiệm. */
+/* ir = PERIODIC INTRA REFRESH (x264). Đo trong Chrome thật qua tên miền: màn tĩnh chỉ ~22 KB/s nhưng cứ mỗi
+   khung mốc (37–54 KB, 2 giây/lần) là một khoảng đứng 400–700 ms — 5/9 khung mốc trong 20 giây đều gây đứng,
+   vì khung mốc phải "dội" qua đường lên ~220 KB/s của server rồi đường hầm. Intra refresh rải phần intra đều
+   vào từng khung: không còn khung mốc định kỳ, bitrate phẳng, hết đứng. Đổi lại: chỉ có IDR lúc khởi động,
+   nên khách mới vào / giải mã lỗi phải xin khung mốc (requestKey -> khởi động lại bộ mã hoá). */
 const PROFILES = {
-  ctl:      { zoom: '0.55', crf: 28, maxrate: '560k',  bufsize: '900k',  gop: 50 },
-  'v-muot': { zoom: '0.45', crf: 30, maxrate: '360k',  bufsize: '600k',  gop: 125 },
-  'v-can':  { zoom: '0.55', crf: 28, maxrate: '560k',  bufsize: '900k',  gop: 125 },
-  'v-net':  { zoom: '0.75', crf: 24, maxrate: '1100k', bufsize: '1800k', gop: 125 },
+  ctl:      { zoom: '0.55', crf: 28, maxrate: '560k',  bufsize: '900k',  gop: 50, ir: true },   // cửa sổ admin cũng đi qua tên miền -> cùng hưởng
+  'v-muot': { zoom: '0.45', crf: 30, maxrate: '360k',  bufsize: '600k',  gop: 125, ir: true },
+  'v-can':  { zoom: '0.55', crf: 28, maxrate: '560k',  bufsize: '900k',  gop: 125, ir: true },
+  'v-net':  { zoom: '0.75', crf: 24, maxrate: '1100k', bufsize: '1800k', gop: 125, ir: true },
   /* Khách ĐANG ĐIỀU KHIỂN. Trước để khung mốc mỗi 1 giây cho "hồi phục nhanh sau nghẽn", nhưng đo thật
      trên cùng máy: c-can 79 KB/s so với ctl (Control All) 54 KB/s — đắt hơn 46% chỉ vì khung mốc dày,
      nhịp hình thì y hệt (23,7 so với 23,4 h/s). Đường xuống của khách không kham nổi 79 KB/s là kẹt
      luôn = "bị treo", trong khi Control All ở 54 KB/s vẫn chạy. Hồi phục sau nghẽn giờ đã có
      requestKey() (khoá 1,2s) nên không cần khung mốc dày nữa -> để 2 giây như ctl, và c-can lấy
      ĐÚNG số của ctl: đường khách phải ngang Control All. */
-  'c-muot': { zoom: '0.45', crf: 30, maxrate: '420k',  bufsize: '500k',  gop: 50 },
-  'c-can':  { zoom: '0.55', crf: 28, maxrate: '560k',  bufsize: '900k',  gop: 50 },
-  'c-net':  { zoom: '0.75', crf: 24, maxrate: '1200k', bufsize: '1400k', gop: 50 },
+  // Mức NỀN chỉ dành cho tự hạ (khách không chọn được): đường ~40 KB/s (3G/4G yếu) thì muot 52 KB/s vẫn kẹt
+  'c-thap': { zoom: '0.38', crf: 32, maxrate: '240k',  bufsize: '300k',  gop: 50, ir: true },
+  'c-muot': { zoom: '0.45', crf: 30, maxrate: '420k',  bufsize: '500k',  gop: 50, ir: true },
+  'c-can':  { zoom: '0.55', crf: 28, maxrate: '560k',  bufsize: '900k',  gop: 50, ir: true },
+  'c-net':  { zoom: '0.75', crf: 24, maxrate: '1200k', bufsize: '1400k', gop: 50, ir: true },
 };
 const DEFAULT_PROFILE = 'ctl';
 /* KHUNG MỐC PHẢI THẬT THƯA. Đo trên màn hình iOS thật (ảnh nguồn 80 KB):
@@ -85,6 +92,7 @@ const DEFAULT_PROFILE = 'ctl';
 const GOP = 125;                   // khung mốc mỗi 5 giây
 const IDLE_OFF = 15000;            // hết người xem 15s -> tắt hẳn
 const SRC_BASE = { ext: 'jpg', compress: '0.5' };   // do phan giai lay theo tung ho so
+const POSTER_SRC = { ext: 'jpg', compress: '0.35', zoom: '0.35' };   // ảnh tĩnh mở màn: nhỏ, chỉ để có hình ngay
 
 const encoders = new Map();        // deviceId -> Encoder
 /* TRẦN SỐ BỘ MÃ HOÁ CHẠY CÙNG LÚC.
@@ -123,13 +131,17 @@ function splitNals(buf, onUnit) {
   return unitStart >= 0 ? buf.slice(unitStart) : Buffer.alloc(0);   // phần dư, ghép với lần sau
 }
 
-/** Khung mốc (IDR) hay không — người xem mới phải bắt đầu từ đây mới giải mã được. */
+/** Khung mốc (IDR) hay không — người xem mới phải bắt đầu từ đây mới giải mã được.
+ *  Phải có CẢ SPS (7) đi kèm: IDR trần không có SPS/PPS thì người mới không giải mã được, coi là khung thường
+ *  (người đang xem vẫn hiểu vì đã có SPS từ trước). */
 function isKey(unit) {
+  let sps = false;
   for (let i = 0; i + 4 < unit.length; i++) {
     if (unit[i] === 0 && unit[i + 1] === 0 && (unit[i + 2] === 1 || (unit[i + 2] === 0 && unit[i + 3] === 1))) {
       const scLen = unit[i + 2] === 1 ? 3 : 4;
       const t = unit[i + scLen] & 0x1f;
-      if (t === 5) return true;
+      if (t === 7) sps = true;
+      if (t === 5) return sps;
       if (t === 1) return false;
       i += scLen - 1;
     }
@@ -182,13 +194,19 @@ class Encoder {
       // kiểu đó phải gom đủ ~20 khung mới nhả khung đầu -> đưa vào 15 ảnh mà không ra khung nào (đã dính).
       // Một luồng vẫn dư sức: đo được 275 hình/giây, ta chỉ cần 25.
       '-threads', '1',
-      '-x264-params', 'sliced-threads=0:keyint=' + (this.prof.gop || GOP) + ':min-keyint=' + (this.prof.gop || GOP) + ':scenecut=0',
+      '-x264-params', 'sliced-threads=0:keyint=' + (this.prof.gop || GOP) + ':min-keyint=' + (this.prof.gop || GOP) + ':scenecut=0'
+        + (this.prof.ir ? ':intra-refresh=1' : ''),   // rải intra đều, không dội khung mốc (xem PROFILES)
       '-flush_packets', '1',
       '-f', 'h264', 'pipe:1',
     ];
     const p = spawn(FFMPEG, args, { stdio: ['pipe', 'pipe', 'pipe'] });
     this.proc = p;
     this.procAt = Date.now();
+    /* XOÁ phần dư của tiến trình TRƯỚC. Giết ffmpeg giữa chừng để lấy khung mốc thì tail còn nửa NAL cũ;
+       nối vào đầu luồng mới thì splitNals gom SPS/PPS vào chung với mẩu rác đó (thành "khung thường"),
+       còn IDR đi một mình KHÔNG có SPS/PPS -> khách mới vào giải mã lỗi -> xin mốc -> lại giết -> lặp vô hạn
+       (đo trong Chrome thật: 10 lần khởi động lại trong 15 giây, 0 khung giải mã được). */
+    this.tail = Buffer.alloc(0);
     p.stdout.on('data', (chunk) => { if (this.proc === p) this._onEncoded(chunk); });
     p.stderr.on('data', () => {});
     p.stdin.on('error', () => {});
@@ -323,16 +341,17 @@ class Encoder {
        requestKey() có khoá 1,2s + cờ restarting -> nhiều người vào dồn dập cũng chỉ tốn 1 lần. */
     if (this.proc && this.lastKeyAt) {
       const gopMs = ((this.prof.gop || GOP) / FPS) * 1000;
-      const untilNext = gopMs - (Date.now() - this.lastKeyAt);
+      // Hồ sơ intra-refresh không có khung mốc định kỳ -> người mới vào luôn phải xin (requestKey tự khoá 1,2s)
+      const untilNext = this.prof.ir ? Infinity : gopMs - (Date.now() - this.lastKeyAt);
       if (this.clients.size === 1 || untilNext > KEY_WAIT_MAX) this.requestKey();
     }
     // Cho thấy hình NGAY bằng 1 ảnh tĩnh, khỏi ngồi nhìn màn trống tới khi có khung mốc.
     if (!c.onPoster) return;
-    if (this.lastJpeg) { try { c.onPoster(this.lastJpeg); } catch (_) {} return; }
-    grab(this.d, 1500, this.src).then((b) => {
-      if (!b) return;
-      this.lastJpeg = b;
-      if (this.clients.has(c)) { try { c.onPoster(b); } catch (_) {} }
+    /* Ảnh tĩnh NHỎ (~12 KB) thay vì ảnh nguồn của bộ mã hoá (60–90 KB). Đo trong Chrome thật trên đường
+       40 KB/s: ảnh to chắn trước khung mốc, khách chờ 14 giây mới thấy hình. Ảnh này chỉ để "có hình ngay",
+       nét thật tới ngay sau bằng khung mốc. */
+    grab(this.d, 1500, POSTER_SRC).then((b) => {
+      if (b && this.clients.has(c)) { try { c.onPoster(b); } catch (_) {} }
     }).catch(() => {});
   }
 

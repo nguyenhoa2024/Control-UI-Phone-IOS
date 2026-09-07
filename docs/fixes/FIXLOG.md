@@ -1929,6 +1929,46 @@ Mã hoá ngang nhau → "treo" không phải do mã hoá. Đường mạng (đo 
 
 **Bài học:** cùng một cơ chế (ack) đã làm cho một đường mà quên đường kia; khi người dùng nói "A mượt hơn B mà cùng điều kiện", so **bảng cơ chế** của hai đường trước khi so số đo.
 
+### 64. Đo trong Chrome THẬT qua tên miền: khung mốc "dội" gây đứng 400–700ms, và một lỗi làm khách mới vào không giải mã được
+
+**Yêu cầu:** "Làm cách nào để tối ưu chuẩn như ở Control All."
+
+Lần này không dùng client Node nữa mà điều khiển **Chrome ngầm qua DevTools Protocol** (không cần puppeteer), bọc `VideoDecoder`/`WebSocket` để đo đúng thứ khách nhìn thấy, và có thể **bóp băng thông** (`Network.emulateNetworkConditions`). Script ở scratchpad phiên làm việc (`browser-measure.js`).
+
+#### Phát hiện 1: mỗi khung mốc là một khoảng đứng
+Màn tĩnh chỉ ~22 KB/s, nhưng cứ 2 giây một khung mốc 37–54 KB phải "dội" qua đường lên ~220 KB/s của server rồi đường hầm. Đo 20 giây: **5/9 khung mốc gây đứng 400–700 ms**, và log ghi rõ gói đến ngay sau mỗi khoảng đứng đều là `MỐC 37.1KB`. Control All chịu y hệt (FIXLOG #52 ghi "tệ nhất 381ms").
+
+**Sửa:** x264 **periodic intra refresh** (`intra-refresh=1`) cho các hồ sơ khách `c-*`/`v-*`: rải phần intra đều vào từng khung, không còn khung mốc định kỳ, bitrate phẳng. Hệ quả phải xử lý: chỉ có IDR lúc khởi động → khách mới vào bộ mã hoá đang chạy luôn `requestKey()` (`untilNext = Infinity`), khách giải mã lỗi gửi `{k:1}` xin mốc (`askKey`, khoá 1,5s), server `enc.requestKey()`.
+Kết quả 20 giây: **1 khung mốc** thay vì 9, không còn đứng-trước-mốc.
+
+#### Phát hiện 2 (lỗi thật, ảnh hưởng cả Control All): khách vào bộ mã hoá ĐANG CHẠY thì giải mã lỗi liên tục
+Chạy 2 client cùng bộ mã hoá (Node-LAN + Chrome-domain): Chrome nhận **10–13 khung mốc / 15s, giải mã 0 khung**. Nhật ký sự kiện: `K18.2 → NEWDEC → dec(key) → dec(delta) → DECERR "Decoding error"` lặp mỗi ~1,5s.
+Nguyên nhân ở `h264.js`: giết ffmpeg giữa chừng để lấy mốc thì `this.tail` còn **nửa NAL của tiến trình cũ**; luồng mới nối vào sau → `splitNals` gom SPS/PPS vào chung với mẩu rác đó (thành "khung thường"), IDR đi một mình **không có SPS/PPS** → khách mới không giải mã được → xin mốc → lại giết → vòng lặp vô hạn. Với hồ sơ có mốc định kỳ (ctl) lỗi tự lành sau ≤2s nên chỉ thấy "chờ", với intra-refresh thì kẹt hẳn.
+**Sửa:** `start()` xoá `tail`; `isKey()` chỉ nhận IDR **có kèm SPS**. Đo lại: khách thứ hai giải mã ngay, khung đầu 410ms, Node bên cạnh 0 lần đứng.
+
+#### Phát hiện 3: đường hẹp tự làm nghẹt mình lúc mở
+Bóp 40 KB/s: ảnh tĩnh mở màn chỉ 10 KB mà 13–14 giây mới tới. Vòng `pump()` ảnh rời vẫn kéo 1 tấm/lần (60–90 KB) liên tục trong lúc kênh đẩy chưa có khung; ảnh tĩnh của bộ mã hoá là ảnh nguồn 60–90 KB.
+**Sửa:** ảnh tĩnh mở màn lấy riêng cỡ nhỏ (`POSTER_SRC` 0.35/0.35 ≈ 10 KB); kênh đẩy còn sống thì `pump()` chỉ kéo **đúng 1** tấm (`fsPending && seq >= 1`), và hoãn 500ms — có hình rồi thì khỏi. Thêm mức nền `c-thap` (240k ≈ 30 KB/s) chỉ dành cho tự hạ vì `muot` 52 KB/s vẫn quá đường 40 KB/s; `stallOver` tính cả lần **phải xin mốc** là nghẽn thật để hạ tiếp. Ngưỡng im lặng 2s → 3s (mốc 55 KB trên đường 40 KB/s mất 1,5s mới tới), nghẽn không thoát 3s → 1,5s.
+
+| Tệp | Sửa gì |
+|---|---|
+| `services/h264.js` | `ir:true` cho `c-*`/`v-*` (+`intra-refresh=1`), `c-thap`, `POSTER_SRC`, xoá `tail` khi khởi động, `isKey` đòi SPS, `addClient` ir → luôn xin mốc |
+| `services/view-stream.js` | `{k:1}` → `requestKey`; `ORDER` có `thap` (không cho khách chọn); `V_STALL_MS` 3000; `STALL_LONG_MS` 1500; `stallOver` tính cả `asked` |
+| `public/view/xvc.html` | `askKey()` khi giải mã lỗi / thiếu mốc; `pump()` chỉ 1 tấm khi kênh đẩy sống, hoãn 500ms |
+| `services/ctl-stream.js`, `public/static/js/synccontrol.js` (`?v=69`) | Control All cũng đi intra-refresh (`ctl` ir): thêm `ctl:key` xin mốc khi giải mã lỗi (`vAskKey`, khoá 1,5s) |
+
+#### Số đo cuối (Chrome thật, `wss://view.clonesnew.com`, máy 192.168.2.225)
+| | Trước (#63) | Sau (#64) |
+|---|---|---|
+| Nhịp hình | 23,1 h/s | 22,8 h/s |
+| Khung mốc / 20s | 7–9 | **1** |
+| p90 / p99 / max khoảng cách khung | 64 / 436 / 767 ms | 87 / 171 / **373 ms** |
+| **Đứng >400ms / 20s** | **3–4 lần** | **0 lần** |
+| Khách thứ 2 vào bộ mã hoá đang chạy | giải mã lỗi vô hạn | khung đầu 410 ms |
+| Đường 40 KB/s: khung đầu | 13,8–14,9 s | **2,8–3,0 s** |
+
+**Bài học:** (1) client Node đo "sạch" mà Chrome thật vẫn đứng → phải đo bằng đúng thứ người dùng dùng và ghi **gói đến ngay sau** mỗi khoảng đứng, nhờ đó mới thấy chữ `MỐC`; (2) lỗi `tail` đã có từ lâu nhưng bị mốc định kỳ che ("chờ 2s" thay vì kẹt) — bỏ mốc định kỳ làm nó lộ ra, đó là điều tốt.
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.

@@ -756,12 +756,14 @@
 
       /* ===== GIẢI MÃ H.264 ===== */
       function hasVD() { return typeof VideoDecoder !== 'undefined'; }
-      var vdec = null, vNeedKey = true, vts = 0, vOn = false;
+      var vdec = null, vNeedKey = true, vts = 0, vOn = false, vAskAt = 0;
+      // Xin khung mốc khi giải mã lỗi: bộ mã hoá dùng intra-refresh (hết "dội" khung mốc qua tên miền) nên KHÔNG có mốc định kỳ để ngồi đợi
+      function vAskKey() { var t = Date.now(); if (t - vAskAt < 1500) return; vAskAt = t; try { if (sk) sk.emit('ctl:key'); } catch (e) {} }
       function vNew() {
         try {
           vdec = new VideoDecoder({
             output: function (f) { try { if (alive) drawFrame(f); } catch (e) {} finally { try { f.close(); } catch (e) {} } },
-            error: function () { try { vdec.close(); } catch (e) {} vdec = null; vNeedKey = true; }
+            error: function () { try { vdec.close(); } catch (e) {} vdec = null; vNeedKey = true; vAskKey(); }
           });
           vdec.configure({ codec: 'avc1.42C01F', optimizeForLatency: true });   // Constrained Baseline 3.1
           vNeedKey = true; return true;
@@ -783,10 +785,10 @@
           var ab = u instanceof ArrayBuffer ? u : (u && u.buffer ? u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) : null);
           if (!ab) return;
           if (!vdec && !vNew()) return;
-          if (vNeedKey) { if (!isKey) { try { sk.emit('ctl:vack'); } catch (e) {} return; } vNeedKey = false; }
+          if (vNeedKey) { if (!isKey) { vAskKey(); try { sk.emit('ctl:vack'); } catch (e) {} return; } vNeedKey = false; }
           if (!vOn) { vOn = true; var off = wrap.querySelector('.live-off'); if (off) off.remove(); }
           vdec.decode(new EncodedVideoChunk({ type: isKey ? 'key' : 'delta', timestamp: (vts += 40000), data: new Uint8Array(ab) }));
-        } catch (e) { vNeedKey = true; }
+        } catch (e) { vNeedKey = true; vAskKey(); }
         try { sk.emit('ctl:vack'); } catch (e) {}
       }
 

@@ -262,6 +262,9 @@
     var q = QMODES[qmode] || QMODES.balanced;
     /* Lúc mới mở, kênh đẩy đang bắt tay (qua đường hầm ~300ms): chỉ kéo 1 tấm cho có hình ngay.
        Bản cũ kéo 5 tấm song song (~300 KB) đúng lúc kênh H.264 bắt đầu -> nghẽn ngay từ giây đầu. */
+    /* Đo trong Chrome thật trên đường 40 KB/s: kênh đẩy đang bắt tay mà cứ kéo tiếp 1 tấm/lần là ảnh rời
+       chiếm hết đường, ảnh tĩnh 10 KB của kênh đẩy 14 giây mới tới. Kênh đẩy còn sống thì chỉ kéo ĐÚNG 1 tấm. */
+    if(fsPending && seq >= 1) return;
     var lim = fsPending ? 1 : (q.n||2);
     while(inflight < lim) fetchFrame();
   }
@@ -274,8 +277,10 @@
      Trình duyệt không có WebCodecs -> tự quay về cách cũ, không ai bị mất hình. */
   var fsWs=null, dec=null, needKey=true, vts=0, fsRetry=0;
   var fsPending=false;                                        // đang mở kênh đẩy, chưa có khung nào -> đường ảnh rời chỉ giữ 1 tấm, khỏi bùng nổ
-  var vAckN=0, vAckT=null;
+  var vAckN=0, vAckT=null, askKeyAt=0;
   function vAck(){ vAckN++; if(vAckT) return; vAckT=setTimeout(function(){ vAckT=null; var n=vAckN; vAckN=0; try{ if(fsWs && fsWs.readyState===1) fsWs.send(JSON.stringify({v:n})); }catch(e){} }, 0); }
+  // Xin khung mốc khi giải mã lỗi: bộ mã hoá dùng intra-refresh nên KHÔNG có khung mốc định kỳ để ngồi đợi
+  function askKey(){ var t=Date.now(); if(t-askKeyAt<1500) return; askKeyAt=t; try{ if(fsWs && fsWs.readyState===1) fsWs.send(JSON.stringify({k:1})); }catch(e){} }
   var QKEY = { smooth:'muot', balanced:'can', hd:'net' };   // ten nut -> ten ho so ben server
   /* Khách bấm đổi mức khi đang xem -> báo server chuyển bộ mã hoá.
      Mỗi mức là một bộ mã hoá riêng (nét khác nhau, trần băng thông khác nhau),
@@ -288,7 +293,7 @@
     try{
       dec = new VideoDecoder({
         output: function(frame){ try{ if(!stopped) draw(frame); } catch(e){} finally { try{frame.close();}catch(e){} } },
-        error: function(){ try{ dec.close(); }catch(e){} dec=null; needKey=true; }
+        error: function(){ try{ dec.close(); }catch(e){} dec=null; needKey=true; askKey(); }
       });
       // avc1.42C01F = Constrained Baseline 3.1 — đúng thứ ffmpeg bên server xuất ra
       dec.configure({ codec:'avc1.42C01F', optimizeForLatency:true });
@@ -371,12 +376,12 @@
       vAck();
       if(!dec && !decoderNew()) return;
       var key = (t === 1);
-      if(needKey){ if(!key) return; needKey = false; }       // chưa có khung mốc thì khung thường vô nghĩa
+      if(needKey){ if(!key){ askKey(); return; } needKey = false; }   // chưa có khung mốc thì khung thường vô nghĩa -> xin
       if(!useH264){ useH264 = true; }   // GIỮ nút chọn mức nét: khách vẫn tự đổi được
       lastOk = perfNow();
       try{
         dec.decode(new EncodedVideoChunk({ type: key?'key':'delta', timestamp: (vts += 40000), data: body }));
-      }catch(e){ needKey = true; }
+      }catch(e){ needKey = true; askKey(); }
     };
     fsWs.onerror = function(){};
     fsWs.onclose = function(){
@@ -402,7 +407,9 @@
      làm đường lui phòng khi bộ mã hoá không chạy được.
      Trình duyệt chỉ việc vẽ thứ nhận được; kênh hỏng thì tự quay về cách tự hỏi ảnh. */
   h264Start();
-  pump();                       // chạy lúc đầu cho có hình ngay; kênh đẩy lên là tự dừng
+  /* Ảnh rời mở màn chỉ là dự phòng: kênh đẩy thường có ảnh tĩnh sau ~300ms qua đường hầm.
+     Đợi 500ms, đã có hình thì khỏi kéo — trên đường hẹp mỗi ảnh rời 60 KB là hơn 1 giây chắn khung mốc. */
+  setTimeout(function(){ if(!firstFrame) pump(); }, 500);
 
   // ==== ĐIỀU KHIỂN qua WebSocket "RC" (chỉ khi được phép) ====
   var ws=null, wsReady=false, heartIv=null, reconnectT=null, unloading=false;
