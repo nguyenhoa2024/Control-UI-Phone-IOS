@@ -313,13 +313,47 @@ function attach(ws, ctx, d, ip, ua, qual) {
   const QMAP = ctx.viewOnly ? QMAP_VIEW : QMAP_CTL;
   /* Duong KHACH tach hoan toan khoi duong admin: ho so rieng, tran bang thong rieng.
      Khach doi muc net -> doi sang bo ma hoa khac, khong dung chung voi cua so admin. */
-  let profKey = QMAP[qual] || (ctx.viewOnly ? 'v-can' : 'c-can');
+  const ORDER = ['muot', 'can', 'net'];
+  let pick = QMAP[qual] ? String(qual) : 'can';   // mức KHÁCH chọn = TRẦN; tự hạ khi nghẽn, trả lại khi êm
+  let curQ = pick;
+  let profKey = QMAP[curQ];
   let enc = h264.forDevice(d, profKey);
   if (!enc) { try { ws.close(); } catch (_) {} return; }
 
   let stalled = false, asked = false;   // đang chờ khung mốc để phát lại sau khi nghẽn
   let sent = 0, dropped = 0;
   let alive = true;
+  /* ĐIỀU TIẾT BẰNG PHẢN HỒI THẬT — y như Control All (ctl:vack).
+     Trước đây đường khách H.264 chỉ nhìn ws.bufferedAmount: đó là hàng đợi PHÍA SERVER rót vào
+     cloudflared cục bộ, qua đường hầm nó báo "rỗng" trong khi khách phía sau vẫn ngộp -> server cứ
+     đẩy, khung dồn giữa đường, khách xem hình cũ, kẹt luôn = "bị treo" (đường ảnh rời đã sửa bằng
+     ack từ lâu, đường H.264 thì chưa). Nay trang khách báo {v:n} mỗi khung nhận được; server giữ
+     số khung "đang bay" trong V_WIN và coi im lặng quá V_STALL_MS là nghẽn.
+     ackSeen: trang khách BẢN CŨ đang mở sẵn không gửi ack -> vẫn chạy như trước bằng bufferedAmount. */
+  let unacked = 0, ackAt = Date.now(), ackSeen = false;
+  const V_WIN = 24, V_STALL_MS = 2000;
+  /* TỰ HẠ MỨC KHI NGHẼN LẶP LẠI, TRẢ LẠI KHI ÊM — Control All chỉ có một mức nên không cần,
+     khách thì có 3 mức mà bản cũ không tự đổi: đường xuống không kham nổi mức đang chọn là kẹt mãi. */
+  let stallTimes = [], lastStall = 0, lastSwitch = 0, stallStart = 0;
+  const DOWN_N = 2, DOWN_WIN = 10000, UP_AFTER = 30000, SWITCH_GAP = 3000;
+  const STALL_REAL_MS = 300;      // nghẽn ngắn hơn = một khung mốc to vừa ghi vào socket, không phải mạng yếu
+  const STALL_LONG_MS = 3000;     // nghẽn không thoát nổi lâu thế này -> hạ mức ngay, khỏi đợi đủ 2 lần
+  function noteStall(now) {
+    if (!stalled) { stalled = true; lastStall = now; stallStart = now; return; }
+    const i = ORDER.indexOf(curQ);
+    if (now - stallStart > STALL_LONG_MS && i > 0 && now - lastSwitch > SWITCH_GAP) { stallTimes = []; switchProfile(ORDER[i - 1], true); }
+  }
+  function stallOver(now) {       // vừa thoát nghẽn: chỉ nghẽn THẬT (đủ dài) mới tính vào quyết định hạ mức
+    stalled = false; asked = false; unacked = 0;
+    if (now - stallStart < STALL_REAL_MS) return;
+    stallTimes.push(now); stallTimes = stallTimes.filter((t) => now - t < DOWN_WIN);
+    const i = ORDER.indexOf(curQ);
+    if (stallTimes.length >= DOWN_N && i > 0 && now - lastSwitch > SWITCH_GAP) { stallTimes = []; switchProfile(ORDER[i - 1], true); }
+  }
+  function maybeUp(now) {
+    const i = ORDER.indexOf(curQ), p = ORDER.indexOf(pick);
+    if (i < p && now - lastStall > UP_AFTER && now - lastSwitch > SWITCH_GAP) switchProfile(ORDER[i + 1], true);
+  }
 
   // Giữ bộ đếm "khách đang xem" y như hồi kéo snapshot, để Live Screen hiện đúng
   const beat = setInterval(() => {
@@ -338,8 +372,15 @@ function attach(ws, ctx, d, ip, ua, qual) {
     onPoster: (jpeg) => { send(0, jpeg); },
     onUnit: (unit, key) => {
       if (!alive) return;
+      const now = Date.now();
       // Khách không theo kịp -> ngừng, chờ khung mốc mới phát tiếp (bỏ giữa chừng là vỡ hình)
-      if (ws.bufferedAmount > BACKLOG_MAX) { stalled = true; dropped++; return; }
+      // Đã có ack thì ack là tín hiệu chính; bufferedAmount chỉ còn là chốt phụ, nới ngưỡng để một khung mốc
+      // ~100 KB vừa ghi vào socket không bị coi là nghẽn (đã dính: hạ mức oan ngay sau khung mốc).
+      const backlog = ws.bufferedAmount > (ackSeen ? BACKLOG_MAX * 3 : BACKLOG_MAX);
+      let late = ackSeen && (unacked >= V_WIN || (unacked > 0 && now - ackAt > V_STALL_MS));
+      // Im lặng quá lâu mà đường không nghẽn -> coi như ack đã mất (khách đổi tab/giải mã lỗi), quên sổ cũ để không kẹt vĩnh viễn
+      if (late && !backlog && stalled && now - lastStall > 5000) { unacked = 0; ackAt = now; late = false; }
+      if (backlog || late) { noteStall(now); dropped++; return; }
       if (stalled) {
         /* Nghẽn xong phải chờ khung mốc mới phát lại được (khung thường dựa vào khung trước).
            Khung mốc 5 giây mới có một cái -> khách NHÌN MÀN ĐỨNG YÊN tới 5 giây = "bị treo".
@@ -351,9 +392,10 @@ function attach(ws, ctx, d, ip, ua, qual) {
           if (!asked && enc) { try { asked = !!enc.requestKey(); } catch (_) {} }
           dropped++; return;
         }
-        stalled = false; asked = false;
+        stallOver(now);
       }
-      if (send(key ? 1 : 2, unit)) sent++;
+      if (send(key ? 1 : 2, unit)) { sent++; unacked++; }
+      if (key) maybeUp(now);            // mỗi khung mốc xét một lần: êm đủ lâu thì trả lại mức khách chọn
     },
     // Bộ mã hoá tắt hẳn (ffmpeg hỏng liên tiếp) -> đóng kênh; trang khách tự rơi về ảnh rời rồi thử lại H.264
     onStop: () => close(),
@@ -363,16 +405,17 @@ function attach(ws, ctx, d, ip, ua, qual) {
 
   /* KHÁCH ĐỔI MỨC NÉT khi đang xem -> chuyển sang bộ mã hoá khác.
      Gỡ khỏi bộ cũ trước rồi gắn vào bộ mới, để bộ cũ hết người xem thì tự tắt. */
-  function switchProfile(q) {
+  function switchProfile(q, auto) {
     const next = QMAP[q];
     if (!next || next === profKey || !alive) return;
     const e2 = h264.forDevice(d, next);
     if (!e2) return;                      // chạm trần bộ mã hoá -> giữ nguyên mức cũ
     try { enc.removeClient(client); } catch (_) {}
-    profKey = next; enc = e2; stalled = false; asked = false;
+    profKey = next; enc = e2; curQ = q; stalled = false; asked = false; unacked = 0; ackAt = Date.now();
+    lastSwitch = Date.now();
     client.ready = false;
     enc.addClient(client);
-    try { ws.send(JSON.stringify({ q: q })); } catch (_) {}   // báo lại để nút hiện đúng
+    try { ws.send(JSON.stringify({ q: q, auto: auto ? 1 : 0 })); } catch (_) {}   // báo lại để nút hiện đúng
   }
 
   const close = () => {
@@ -385,10 +428,16 @@ function attach(ws, ctx, d, ip, ua, qual) {
   };
   ws.on('close', close);
   ws.on('error', close);
-  ws.on('message', (m) => {          // chạm vẫn đi kênh RC; kênh này chỉ nhận lệnh đổi mức nét
+  ws.on('message', (m) => {          // chạm vẫn đi kênh RC; kênh này nhận ack khung + lệnh đổi mức nét
     try {
       const j = JSON.parse(String(m).slice(0, 200));
-      if (j && j.q) switchProfile(String(j.q));
+      if (!j) return;
+      if (j.v != null) {               // khách báo đã nhận n khung
+        ackSeen = true; ackAt = Date.now();
+        unacked = Math.max(0, unacked - (Number(j.v) || 1));
+        return;
+      }
+      if (j.q && QMAP[String(j.q)]) { pick = String(j.q); stallTimes = []; switchProfile(pick, false); }
     } catch (_) {}
   });
 }

@@ -1891,6 +1891,44 @@ Nút **Gửi file** (`script.pushFile`) không đổi — vẫn chỉ gửi, kh�
 
 **Kiểm chứng (curl trên server thật sau restart):** LAN http → `Set-Cookie: csrf_token` **không** có `Secure`; kèm `X-Forwarded-Proto: https` → **có** `Secure`; API key đúng → 200; key sai cùng độ dài → 401; key sai khác độ dài → 401. Log lỗi trống.
 
+## 2026-09-07
+
+### 63. Link Khách điều khiển bị "treo" dù cùng qua domain — đường H.264 khách thiếu ack + tốn hơn Control All 46%
+
+**Báo lỗi:** "Tối ưu điều khiển ở Link Khách mượt như ở Control All được không, tôi đã test tất cả đều qua domain, nhưng Control All lại mượt hơn, điều khiển ở link bị treo."
+
+#### Đo trước khi sửa (máy 192.168.2.225, cùng lúc)
+| | Control All `ctl` | Link Khách `c-can` |
+|---|---|---|
+| Nhịp hình | 23,4 h/s | 23,7 h/s |
+| p90 khoảng cách khung | 47 ms | 47 ms |
+| **Băng thông** | **54 KB/s** | **79 KB/s** (khung mốc mỗi 1s, gop 25) |
+| Phát hiện nghẽn | `bufferedAmount` **+ ack `ctl:vack`** + treo 2,5s | chỉ `bufferedAmount` |
+| Tự hạ mức khi nghẽn | 1 mức, không cần | **không có** dù có 3 mức |
+
+Mã hoá ngang nhau → "treo" không phải do mã hoá. Đường mạng (đo RTT WS qua Cloudflare 88ms, LAN 2ms; PoP HKG cả hai phía) cũng như nhau cho cả hai đường. Khác biệt thật:
+1. **Không có ack**: chính `view-stream.js` ghi ở phần ảnh rời rằng `bufferedAmount` là hàng đợi phía server rót vào cloudflared cục bộ, qua đường hầm "vô nghĩa" — đã sửa cho ảnh rời bằng ack `{a:sq}` nhưng **quên đường H.264**. Khách yếu sóng → server cứ đẩy → khung dồn giữa đường → hình ngày càng cũ → kẹt = "treo". Control All có `ctl:vack` nên không dính.
+2. **Tốn 79 KB/s** vì khung mốc 1s: đường xuống của khách kham được 54 nhưng không kham được 79 thì Control All chạy còn link khách kẹt.
+3. Không tự hạ mức nét khi nghẽn lặp lại.
+
+#### Đã sửa
+| Tệp | Sửa gì |
+|---|---|
+| `public/view/xvc.html` | Gửi `{v:n}` sau mỗi khung H.264 nhận được (gộp theo tick); `fsPending`: lúc kênh đẩy đang bắt tay chỉ kéo 1 ảnh rời thay vì 5 (~300 KB bùng nổ đúng giây đầu); `flushMoves` **hoãn** lệnh di chuyển khi `bufferedAmount > 8 KB` như Control All. Trang được phục vụ theo mtime, không cần `?v=`. |
+| `services/view-stream.js` | `unacked`/`ackAt` như ctl-stream: cửa sổ 24 khung, im lặng 2s = nghẽn; `ackSeen` để trang bản cũ đang mở vẫn chạy kiểu cũ. Có ack thì `bufferedAmount` chỉ là chốt phụ (ngưỡng ×3, vì một khung mốc ~100 KB vừa ghi đã vượt 96 KB → hạ mức oan, đã dính). Nghẽn ≥300ms ×2 trong 10s → hạ 1 mức; nghẽn >3s không thoát → hạ ngay; êm 30s → trả lại mức khách chọn (`pick` là trần). Báo `{q, auto:1}` để nút hiện đúng. |
+| `services/h264.js` | `c-*` gop 25 → **50**; `c-can` lấy đúng số của `ctl` (560k/900k). Hồi phục sau nghẽn đã có `requestKey()` nên không cần mốc dày. |
+
+#### Kiểm chứng (client giả lập trang khách qua `wss://view.clonesnew.com`, 8s ack → 3s ngừng ack → ack lại)
+| | Kết quả |
+|---|---|
+| Băng thông `c-can` | **52,7 KB/s** (trước 79) — ngang Control All |
+| Ngừng ack | server ngừng đẩy sau **đúng 24 khung** (cửa sổ) |
+| Ack lại | khung đầu sau **546ms** (khung mốc xin ngay), nhịp về 21,5 h/s |
+| Trang bản cũ (không ack) | vẫn chạy 23,4 h/s như trước |
+| Hạ mức oan sau khung mốc to | không còn (lần đầu có, đã nới ngưỡng ×3 + chỉ tính nghẽn ≥300ms) |
+
+**Bài học:** cùng một cơ chế (ack) đã làm cho một đường mà quên đường kia; khi người dùng nói "A mượt hơn B mà cùng điều kiện", so **bảng cơ chế** của hai đường trước khi so số đo.
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.

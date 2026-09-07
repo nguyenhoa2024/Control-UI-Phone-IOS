@@ -65,10 +65,15 @@ const PROFILES = {
   'v-muot': { zoom: '0.45', crf: 30, maxrate: '360k',  bufsize: '600k',  gop: 125 },
   'v-can':  { zoom: '0.55', crf: 28, maxrate: '560k',  bufsize: '900k',  gop: 125 },
   'v-net':  { zoom: '0.75', crf: 24, maxrate: '1100k', bufsize: '1800k', gop: 125 },
-  // Khách ĐANG ĐIỀU KHIỂN: khung mốc mỗi 1 giây -> nghẽn xong hồi phục nhanh, đỡ cảm giác treo
-  'c-muot': { zoom: '0.45', crf: 30, maxrate: '420k',  bufsize: '500k',  gop: 25 },
-  'c-can':  { zoom: '0.55', crf: 28, maxrate: '640k',  bufsize: '700k',  gop: 25 },
-  'c-net':  { zoom: '0.75', crf: 24, maxrate: '1200k', bufsize: '1400k', gop: 25 },
+  /* Khách ĐANG ĐIỀU KHIỂN. Trước để khung mốc mỗi 1 giây cho "hồi phục nhanh sau nghẽn", nhưng đo thật
+     trên cùng máy: c-can 79 KB/s so với ctl (Control All) 54 KB/s — đắt hơn 46% chỉ vì khung mốc dày,
+     nhịp hình thì y hệt (23,7 so với 23,4 h/s). Đường xuống của khách không kham nổi 79 KB/s là kẹt
+     luôn = "bị treo", trong khi Control All ở 54 KB/s vẫn chạy. Hồi phục sau nghẽn giờ đã có
+     requestKey() (khoá 1,2s) nên không cần khung mốc dày nữa -> để 2 giây như ctl, và c-can lấy
+     ĐÚNG số của ctl: đường khách phải ngang Control All. */
+  'c-muot': { zoom: '0.45', crf: 30, maxrate: '420k',  bufsize: '500k',  gop: 50 },
+  'c-can':  { zoom: '0.55', crf: 28, maxrate: '560k',  bufsize: '900k',  gop: 50 },
+  'c-net':  { zoom: '0.75', crf: 24, maxrate: '1200k', bufsize: '1400k', gop: 50 },
 };
 const DEFAULT_PROFILE = 'ctl';
 /* KHUNG MỐC PHẢI THẬT THƯA. Đo trên màn hình iOS thật (ảnh nguồn 80 KB):

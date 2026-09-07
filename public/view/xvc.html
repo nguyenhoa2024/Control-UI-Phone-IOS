@@ -260,7 +260,10 @@
   function pump(){
     if(stopped || useH264 || usePush) return;   // đã có kênh đẩy -> khỏi tự hỏi song song
     var q = QMODES[qmode] || QMODES.balanced;
-    while(inflight < (q.n||2)) fetchFrame();
+    /* Lúc mới mở, kênh đẩy đang bắt tay (qua đường hầm ~300ms): chỉ kéo 1 tấm cho có hình ngay.
+       Bản cũ kéo 5 tấm song song (~300 KB) đúng lúc kênh H.264 bắt đầu -> nghẽn ngay từ giây đầu. */
+    var lim = fsPending ? 1 : (q.n||2);
+    while(inflight < lim) fetchFrame();
   }
 
   /* ==== LUỒNG H.264 (nhẹ hơn ảnh rời khoảng 21 lần) ====
@@ -270,6 +273,9 @@
      (mắt thường không phân biệt được). Nhờ vậy hơn 10 khách xem cùng lúc vẫn mượt.
      Trình duyệt không có WebCodecs -> tự quay về cách cũ, không ai bị mất hình. */
   var fsWs=null, dec=null, needKey=true, vts=0, fsRetry=0;
+  var fsPending=false;                                        // đang mở kênh đẩy, chưa có khung nào -> đường ảnh rời chỉ giữ 1 tấm, khỏi bùng nổ
+  var vAckN=0, vAckT=null;
+  function vAck(){ vAckN++; if(vAckT) return; vAckT=setTimeout(function(){ vAckT=null; var n=vAckN; vAckN=0; try{ if(fsWs && fsWs.readyState===1) fsWs.send(JSON.stringify({v:n})); }catch(e){} }, 0); }
   var QKEY = { smooth:'muot', balanced:'can', hd:'net' };   // ten nut -> ten ho so ben server
   /* Khách bấm đổi mức khi đang xem -> báo server chuyển bộ mã hoá.
      Mỗi mức là một bộ mã hoá riêng (nét khác nhau, trần băng thông khác nhau),
@@ -314,6 +320,7 @@
     }catch(e){}
     try{ fsWs = new WebSocket(sch+'://'+location.host+BASE+'-fs?q='+encodeURIComponent(QKEY[qmode]||'can')+'&h264='+(coH264?'1':'0')); }catch(e){ return; }
     fsWs.binaryType = 'arraybuffer';
+    fsPending = true;
     fsWs.onopen = function(){ fsRetry = 0; };
     fsWs.onmessage = function(ev){
       if(stopped) return;
@@ -324,6 +331,7 @@
       var u8 = new Uint8Array(ev.data); if(!u8.length) return;
       var t = u8[0], body = u8.subarray(1);
       if(t === 3){                                          // ảnh JPEG server ĐẨY xuống (phiên điều khiển)
+        fsPending = false;
         /* Gói: [1B loại][2B số thứ tự][ảnh JPEG].
            VẼ XONG thì BÁO LẠI số thứ tự — đây là thứ giữ cho server không đẩy nhanh hơn
            mức máy này kham nổi. Không báo thì server cứ đẩy, khung dồn giữa đường,
@@ -355,6 +363,12 @@
         }catch(e){}
         return;
       }
+      if(t !== 1 && t !== 2) return;
+      fsPending = false;
+      /* BÁO ĐÃ NHẬN mỗi khung H.264 — y như Control All (ctl:vack). Không báo thì server không biết
+         khách có theo kịp không: qua đường hầm nó cứ đẩy, khung dồn giữa đường, hình ngày càng cũ
+         rồi kẹt luôn ("treo"). Gộp nhiều khung tới cùng lúc thành một gói {v:n}. */
+      vAck();
       if(!dec && !decoderNew()) return;
       var key = (t === 1);
       if(needKey){ if(!key) return; needKey = false; }       // chưa có khung mốc thì khung thường vô nghĩa
@@ -366,7 +380,7 @@
     };
     fsWs.onerror = function(){};
     fsWs.onclose = function(){
-      fsWs = null; if(dec){ try{dec.close();}catch(e){} dec=null; } needKey = true;
+      fsWs = null; fsPending = false; if(dec){ try{dec.close();}catch(e){} dec=null; } needKey = true;
       if(stopped || kicked) return;
       useH264 = false; usePush = false;
       pump();                                               // rơi về ảnh rời ngay, không để khách mất hình
@@ -441,7 +455,11 @@
   // Gộp di chuyển: mỗi khung hình chỉ gửi vị trí MỚI nhất của từng ngón -> giảm nghẽn WS, bớt giật.
   var pend={}, flushReq=false;
   function queueMove(finger, n){ if(!n) return; pend[finger]=n; if(!flushReq){ flushReq=true; requestAnimationFrame(flushMoves); } }
-  function flushMoves(){ flushReq=false; for(var f in pend){ var n=pend[f]; wsSend({ mode:'norm-touch-move', x:n.nx, y:n.ny, norm:true, finger:+f }); } pend={}; }
+  function flushMoves(){
+    // Đường lên đang nghẽn (Control All cũng chặn ở 8 KB): HOÃN sang khung sau, giữ vị trí mới nhất — không dồn thêm lệnh cũ vào hàng đợi
+    if(ws && wsReady && ws.bufferedAmount > 8192){ requestAnimationFrame(flushMoves); return; }
+    flushReq=false; for(var f in pend){ var n=pend[f]; wsSend({ mode:'norm-touch-move', x:n.nx, y:n.ny, norm:true, finger:+f }); } pend={};
+  }
 
   // ---- cấp phát finger 1..28 cho từng điểm chạm ----
   var pool = [], used = {};
