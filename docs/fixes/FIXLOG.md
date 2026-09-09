@@ -2024,6 +2024,36 @@ KHÔNG gập hộp; gập lại → file ẩn, nhãn vẫn "· 1 chọn"; tìm "
 xoá ô tìm → gập lại; vẽ lại → thư mục có file đang chọn tự mở; bấm thân dòng → chọn 1 file + gập hộp;
 dòng thư mục cao 40px ở cả PC 520px lẫn phone 390px.
 
+### 67. Hộp "Chạy Lua" to hơn trên PC
+
+**Yêu cầu:** "Fix UI ở image trên PC to ra thêm tí được không"
+
+Có HAI hộp Chạy Lua khác nhau — ảnh người dùng gửi là `.ca-lua-modal` (có nhãn "File trong Lua Files" /
+"Mã Lua", do `caLuaRunModal` dựng), không phải hộp Control All (`caOpenScript`). Nới cả hai cho đồng bộ.
+
+| Tệp | Sửa gì |
+|---|---|
+| `public/static/css/admin.css` | `.ca-lua-modal` 560 → **760px**; ô `.ca-lua-code` thêm `min-height` 250px (900px+ chiều cao: 330px), padding/line-height rộng hơn. `.ca-modal` (Control All) 700 → **860px**; `.ca-code` 300 → **380px** (màn cao: 460px), cỡ chữ .82 → .85rem. Danh sách file trong dropdown 200 → 260px, lúc mở panel `min(226px,40vh)` → `min(320px,46vh)` |
+| `public/admin/index.html` | `admin.css?v=184` |
+
+Màn hẹp giữ nguyên vì width vẫn kẹp theo `94vw`/`96vw`.
+
+**Lỗi tự gây ra và đã sửa trong lúc làm:** đặt `min-height:250px` cho `.ca-lua-code` ở dòng ~770, tức **sau**
+khối `@media (max-height:560px)` (dòng ~738) vốn hạ xuống 70px. Cùng độ ưu tiên → thứ tự nguồn thắng → phone
+xoay ngang bị tràn màn. Sửa bằng cách bọc `@media (min-height:561px)` thay vì sửa `!important`.
+
+**Kiểm chứng (Chrome ngầm, gọi đúng `caLuaRunModal`/`caOpenScript` của bản đang phục vụ):**
+
+| Màn | `.ca-lua-modal` trước → sau | Vừa khung? |
+|---|---|---|
+| PC 1440×900 | 560×~430 → **760×616** (ô code 330) | còn 142px trên/dưới |
+| Laptop 1280×720 | → 760×536 (ô code 250) | còn 92px |
+| Phone 390×780 | → 358×555 | còn 113px |
+| Phone nhỏ 375×667 | → 343×555 | còn 56px |
+| Phone ngang 780×390 | → 733×378 (ô code co còn 187) | còn 6px, nút Chạy vẫn thấy |
+
+Hộp Control All: PC 700×485 → **860×645** (ô code 300 → 460).
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.

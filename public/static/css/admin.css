@@ -698,7 +698,9 @@ body.ca-light .ca-menu button{color:#0f172a}
 .ca-modal-ov{--ca-card:#151b26;--ca-card2:#1b2333;--ca-line:rgba(255,255,255,.08);--ca-tx:#e6eaf2;--ca-tx2:#8b97ad;--ca-acc:#3b82f6;
   position:fixed;inset:0;z-index:1300;background:rgba(6,9,15,.62);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:16px;animation:fi .12s ease;font-family:'Inter','SF Pro Display',system-ui,sans-serif}
 body.ca-light .ca-modal-ov{--ca-card:#fff;--ca-card2:#eef2f8;--ca-line:rgba(15,23,42,.1);--ca-tx:#0f172a;--ca-tx2:#0f172a}
-.ca-modal{width:min(700px,96vw);background:#111722;border:1px solid rgba(255,255,255,.1);border-radius:16px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.6);color:#e6eaf2;
+/* Rộng 860 thay vì 700: hộp Chạy Lua chứa ô code + danh sách file, 700px trên màn PC nhìn chật.
+   Vẫn 96vw ở màn hẹp nên phone/laptop không đổi. */
+.ca-modal{width:min(860px,96vw);background:#111722;border:1px solid rgba(255,255,255,.1);border-radius:16px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.6);color:#e6eaf2;
   display:flex;flex-direction:column;max-height:calc(100vh - 28px);max-height:calc(100dvh - 28px)}
 /* Tiêu đề + hàng nút LUÔN thấy; ruột hộp mới là phần co/cuộn */
 .ca-modal>.ca-modal-h,.ca-modal>.ca-modal-f{flex:0 0 auto}
@@ -711,7 +713,9 @@ body.ca-light .ca-modal-h{border-color:rgba(15,23,42,.08)}
 .ca-modal-x{margin-left:auto;width:30px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:#8b97ad;border-radius:8px;cursor:pointer}
 .ca-modal-x:hover{background:rgba(255,255,255,.08);color:#fff}
 .ca-modal-x svg{width:15px;height:15px}
-.ca-code{width:100%;flex:0 1 300px;height:300px;min-height:90px;resize:vertical;border:0;background:#0b0e14;color:#d7e3f4;font-family:ui-monospace,'JetBrains Mono',Menlo,Consolas,monospace;font-size:.82rem;line-height:1.55;padding:14px 16px;outline:none;display:block}
+.ca-code{width:100%;flex:0 1 380px;height:380px;min-height:90px;resize:vertical;border:0;background:#0b0e14;color:#d7e3f4;font-family:ui-monospace,'JetBrains Mono',Menlo,Consolas,monospace;font-size:.85rem;line-height:1.6;padding:15px 17px;outline:none;display:block}
+/* Màn cao (PC để dọc / màn lớn) -> cho ô code cao thêm, đỡ phải cuộn khi sửa script dài */
+@media (min-height:900px){ .ca-code{flex-basis:460px;height:460px} }
 body.ca-light .ca-code{background:#f6f8fb;color:#0f172a}
 .ca-modal-f{display:flex;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid rgba(255,255,255,.08);flex-wrap:wrap}
 /* Nút "Gửi file" (gửi xuống máy, không chạy) — nhấn nhẹ hơn nút Chạy để không bấm nhầm */
@@ -759,11 +763,17 @@ body.ca-light .ca-cd-chips button{color:#475569}
 /* Hộp nhập 1 dòng (tạo nhóm / đổi tên) */
 .ca-input-modal{width:min(440px,94vw)}
 /* Hộp Chạy Lua: chọn file trong Lua Files hoặc dán code */
-.ca-lua-modal{width:min(560px,94vw)}
+/* Rộng 760 thay vì 560: hộp này có ô chọn file + ô code, 560px trên PC nhìn chật.
+   Vẫn 94vw ở màn hẹp nên phone không đổi. */
+.ca-lua-modal{width:min(760px,94vw)}
 .ca-run-pick{padding:0 16px 2px}
 .ca-run-pick .ca-run-sel{height:40px;font-family:inherit;cursor:pointer}
 .ca-lua-modal .ca-lua-sel{height:42px;font-family:inherit;cursor:pointer}
-.ca-lua-modal .ca-lua-code{height:auto;padding:10px 12px;line-height:1.5;resize:vertical}
+.ca-lua-modal .ca-lua-code{height:auto;padding:12px 14px;line-height:1.6;resize:vertical}
+/* min-height PHẢI bọc trong @media min-height, vì khối @media (max-height:560px) ở TRÊN file này
+   (cùng độ ưu tiên) sẽ bị đè theo thứ tự nguồn -> phone xoay ngang tràn màn (đã dính). */
+@media (min-height:561px){ .ca-lua-modal .ca-lua-code{min-height:250px} }
+@media (min-height:900px){ .ca-lua-modal .ca-lua-code{min-height:330px} }
 .ca-lua-hint{font-size:.74rem;color:#93a0b4;margin-top:6px;line-height:1.45}
 /* Ô CHỌN FILE LUA — nhìn y hệt <select> cũ nhưng là dropdown TỰ VẼ.
    Lý do: picker native của <select> trên ĐIỆN THOẠI (và trong lớp phủ điều khiển phone)
@@ -780,7 +790,7 @@ body.ca-light .ca-cd-chips button{color:#475569}
 .ca-lf-pop{margin-top:6px;border:1px solid var(--ca-line);border-radius:11px;background:var(--ca-card);padding:8px;animation:fi .12s ease}
 .ca-lf-q{width:100%;height:36px;padding:0 12px;margin-bottom:7px;border-radius:9px;border:1px solid var(--ca-line);background:var(--ca-card2);color:var(--ca-tx);font:inherit;font-size:16px;outline:none;transition:.15s}
 .ca-lf-q:focus{border-color:var(--ca-acc)}
-.ca-lf-list{max-height:200px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;font-size:.82rem;color:var(--ca-tx2)}
+.ca-lf-list{max-height:260px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;font-size:.84rem;color:var(--ca-tx2)}
 /* DÒNG THƯ MỤC — bấm để xổ/gập danh sách file bên trong (mặc định gập cho gọn) */
 .ca-lf-grp+.ca-lf-grp{margin-top:2px}
 .ca-lf-g{display:flex;align-items:center;gap:9px;width:100%;min-height:40px;padding:8px 10px;border:1px solid transparent;border-radius:9px;
@@ -814,7 +824,7 @@ body.ca-light .ca-cd-chips button{color:#475569}
 /* ĐANG MỞ panel chọn file -> giấu ô "Mã Lua" (hộp gọn hẳn, danh sách file được rộng chỗ).
    Gập panel hoặc chọn xong 1 file -> ô code hiện lại ngay với nội dung vừa nạp. */
 .ca-modal.lf-open .ca-lua-codewrap,.ca-modal.lf-open>.ca-code{display:none}
-.ca-modal.lf-open .ca-lf-list{max-height:min(226px,40vh)}   /* vừa đủ chỗ ô code vừa nhả ra -> hộp KHÔNG phình to */
+.ca-modal.lf-open .ca-lf-list{max-height:min(320px,46vh)}   /* vừa đủ chỗ ô code vừa nhả ra -> hộp KHÔNG phình to */
 .ca-modal.lf-open .ca-lua-hint{margin-top:8px}
 /* Màn thấp (phone xoay ngang): panel thấp lại cho vừa, vẫn cuộn được */
 @media (max-height:560px){ .ca-lf-list{max-height:118px} .ca-lf-q{height:34px;margin-bottom:6px} .ca-lf-i{min-height:38px;padding:7px 10px} }
