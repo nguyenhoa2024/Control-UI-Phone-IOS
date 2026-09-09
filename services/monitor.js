@@ -144,7 +144,12 @@ async function handleExpirations() {
        · kickDevice() XOÁ MỌI phiên của máy, kể cả phiên ADMIN -> admin đang xem/điều khiển
          máy của khách hết hạn thì cứ 5 giây lại bị rớt một lần.
      Khách không thể tạo phiên mới sau khi hết hạn (clientController.auth đã chặn ở bước 2),
-     nên xử lý một lần là đủ. Gia hạn rồi hết hạn lại (expires_at đổi) thì xử lý lại. */
+     nên xử lý một lần là đủ.
+     Dấu ĐÃ XỬ LÝ gồm CẢ expires_at LẪN danh sách máy, nên vẫn kick lại đúng lúc cần:
+       · gia hạn rồi hết hạn lại  -> expires_at đổi;
+       · gán thêm máy cho khách đã hết hạn -> danh sách máy đổi (nếu chỉ nhớ theo khách thì
+         máy vừa gán sẽ KHÔNG bao giờ bị kick — đúng thứ tôi suýt bỏ sót).
+     Câu SELECT máy chạy mỗi tick nhưng chỉ ĐỌC (có idx_devices_customer), không ghi WAL. */
   const expiredCustomers = await db.all(
     'SELECT id, name, expires_at FROM customers WHERE expires_at IS NOT NULL AND expires_at < ?',
     [now]
@@ -152,9 +157,10 @@ async function handleExpirations() {
   const stillExpired = new Set();
   for (const c of expiredCustomers) {
     stillExpired.add(c.id);
-    if (handledExpiry.get(c.id) === c.expires_at) continue;   // đã xử lý đúng lần hết hạn này
-    handledExpiry.set(c.id, c.expires_at);
-    const devs = await db.all('SELECT id FROM devices WHERE customer_id=?', [c.id]);
+    const devs = await db.all('SELECT id FROM devices WHERE customer_id=? ORDER BY id', [c.id]);
+    const dau = c.expires_at + '|' + devs.map((d) => d.id).join(',');
+    if (handledExpiry.get(c.id) === dau) continue;            // đã xử lý đúng trạng thái này
+    handledExpiry.set(c.id, dau);
     for (const d of devs) {
       await sessions.kickDevice(d.id, 'customer_expired');
     }

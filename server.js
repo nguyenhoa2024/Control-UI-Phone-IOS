@@ -136,8 +136,11 @@ async function main() {
     /* Lỗi do PHÍA GỬI (JSON hỏng, body quá hạn) không phải sự cố máy chủ:
        trả đúng mã 4xx và KHÔNG ghi Nhật ký — nếu không, ai gõ bậy vào /api cũng
        đẻ ra một dòng 'http_error', vừa sai mã vừa làm rác log. */
+    /* CHỈ nhận diện bằng err.type của body-parser. KHÔNG bắt theo `instanceof SyntaxError`:
+       một JSON.parse hỏng ở controller (lỗi THẬT của server) cũng là SyntaxError — bắt rộng
+       như vậy sẽ biến bug của mình thành 400 và nuốt luôn Nhật ký, che mất lỗi. */
     const t = err && err.type;
-    if (t === 'entity.parse.failed' || err instanceof SyntaxError) {
+    if (t === 'entity.parse.failed') {
       if (res.headersSent) return;
       return res.status(400).json({ ok: false, error: 'Dữ liệu gửi lên không hợp lệ (JSON sai).' });
     }
