@@ -109,7 +109,11 @@ async function kickDevice(deviceId, reason = 'kick_all') {
   await db.run('DELETE FROM sessions WHERE device_id=?', [deviceId]); // xoá thẳng, không chờ janitor dọn theo chu kỳ
   bustCtx({ deviceId });                             // XOÁ CACHE -> khách cũ mất quyền tức thì (không nán ~2s)
   if (n) realtime.toAdmins('viewers', snapshot());   // admin thấy số viewer tụt NGAY (không chờ tick monitor ≤5s)
-  await logger.info(reason, { deviceId, message: `Đã kick ${n} viewer` });
+  // CHỈ ghi khi THẬT SỰ có kick. Trước đây ghi vô điều kiện, nên mấy chỗ gọi theo chu kỳ
+  // (monitor xử lý khách hết hạn, 5s/lần) đẻ ra log rác không ngừng, đẩy hết log hữu ích
+  // ra khỏi bảng (janitor chỉ giữ 20.000 dòng). Các hành động của admin đã có log riêng
+  // (change_password, link_create, password_rotated…) nên không mất dấu vết gì.
+  if (n) await logger.info(reason, { deviceId, message: `Đã kick ${n} viewer` });
   return n;
 }
 

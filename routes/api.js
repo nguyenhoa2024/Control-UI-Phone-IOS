@@ -66,7 +66,8 @@ router.use(verifyCsrf); // mọi POST/PUT/DELETE phải kèm CSRF token
 router.get('/device/list', h(deviceC.list));
 router.get('/device/status', h(deviceC.status));
 router.get('/device/link/:slug', h(deviceC.baseLink));
-router.get('/device/connect/:id', h(deviceC.adminConnect)); // admin kết nối thẳng (mở tab mới)
+// Cấp phiên ĐIỀU KHIỂN ĐẦY ĐỦ (vo=0, uh=1, bỏ qua max_viewers) -> phải chặn vai trò chỉ-đọc.
+router.get('/device/connect/:id', canManage, h(deviceC.adminConnect)); // admin kết nối thẳng (mở tab mới)
 router.post('/device/connect-tokens', canManage, h(deviceC.connectTokens)); // cấp token điều khiển đồng bộ nhiều máy
 router.post('/device/type-text', canManage, h(deviceC.typeText)); // gõ text tới phone (bàn phím) qua key.send_text
 router.get('/device/commands', h(commandC.list));               // registry lệnh (UI render nút)
@@ -89,7 +90,7 @@ router.post('/device/reset-session', canManage, h(deviceC.resetSession));
 router.post('/device/create-link', canManage, h(deviceC.createLink));
 router.post('/device/disable', canManage, h(deviceC.disable));
 router.post('/device/enable', canManage, h(deviceC.enable));
-router.post('/device/test', h(deviceC.test));
+router.post('/device/test', canManage, h(deviceC.test)); // mở kết nối ra ngoài -> không cho vai trò chỉ-đọc
 
 /* ----------------------------- CUSTOMER ----------------------------- */
 router.get('/customer/list', h(customerC.list));

@@ -8,7 +8,7 @@
 
 const { Server } = require('socket.io');
 const cookie = require('cookie');
-const { verifyAdmin, ADMIN_COOKIE } = require('../middleware/auth');
+const { verifyAdmin, ADMIN_COOKIE, STAFF_ROLES } = require('../middleware/auth');
 const logger = require('../services/logger');
 const monitor = require('../services/monitor');
 
@@ -28,7 +28,8 @@ function attach(httpServer) {
       const raw = socket.handshake.headers.cookie || '';
       const cookies = cookie.parse(raw);
       const payload = verifyAdmin(cookies[ADMIN_COOKIE]);
-      if (!payload || !payload.role) return next(new Error('unauthorized'));
+      // Kiểm vai trò ĐÚNG NHƯ requireAdmin (trước đây chỉ cần có 'role' bất kỳ là vào được).
+      if (!payload || !STAFF_ROLES.includes(payload.role)) return next(new Error('unauthorized'));
       socket.data.admin = payload;
       next();
     } catch (e) {

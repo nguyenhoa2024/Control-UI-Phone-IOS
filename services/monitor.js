@@ -103,6 +103,9 @@ async function tick() {
 }
 let lastViewersKey = '';
 
+/** customerId -> expires_at đã xử lý (chống lặp lại mỗi tick). */
+const handledExpiry = new Map();
+
 /** Hết hạn Link & Khách hàng => kick viewer liên quan. */
 async function handleExpirations() {
   const now = Date.now();
@@ -134,12 +137,23 @@ async function handleExpirations() {
     }
   }
 
-  // Khách hàng hết hạn => kick toàn bộ thiết bị của khách
+  /* Khách hàng hết hạn => kick toàn bộ thiết bị của khách — CHỈ MỘT LẦN.
+     Trước đây vòng này chạy lại mỗi tick (5 giây) cho MỌI khách đã hết hạn, mãi mãi:
+       · mỗi máy một dòng Nhật ký mỗi 5 giây -> 1 khách 30 máy = ~518.000 dòng/ngày,
+         thổi bay toàn bộ log hữu ích (janitor chỉ giữ 20.000 dòng mới nhất);
+       · kickDevice() XOÁ MỌI phiên của máy, kể cả phiên ADMIN -> admin đang xem/điều khiển
+         máy của khách hết hạn thì cứ 5 giây lại bị rớt một lần.
+     Khách không thể tạo phiên mới sau khi hết hạn (clientController.auth đã chặn ở bước 2),
+     nên xử lý một lần là đủ. Gia hạn rồi hết hạn lại (expires_at đổi) thì xử lý lại. */
   const expiredCustomers = await db.all(
-    'SELECT id, name FROM customers WHERE expires_at IS NOT NULL AND expires_at < ?',
+    'SELECT id, name, expires_at FROM customers WHERE expires_at IS NOT NULL AND expires_at < ?',
     [now]
   );
+  const stillExpired = new Set();
   for (const c of expiredCustomers) {
+    stillExpired.add(c.id);
+    if (handledExpiry.get(c.id) === c.expires_at) continue;   // đã xử lý đúng lần hết hạn này
+    handledExpiry.set(c.id, c.expires_at);
     const devs = await db.all('SELECT id FROM devices WHERE customer_id=?', [c.id]);
     for (const d of devs) {
       await sessions.kickDevice(d.id, 'customer_expired');
@@ -148,6 +162,8 @@ async function handleExpirations() {
       await logger.warn('customer_expired', { message: `Khách ${c.name} (#${c.id}) hết hạn` });
     }
   }
+  // Khách đã gia hạn/bị xoá -> bỏ khỏi bộ nhớ (không phình theo thời gian chạy)
+  for (const id of handledExpiry.keys()) if (!stillExpired.has(id)) handledExpiry.delete(id);
 
   // Phiên hết hạn (dọn dẹp + kick nếu còn mở)
   const expiredSessions = await db.all(

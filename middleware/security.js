@@ -51,7 +51,10 @@ const apiLimiter = rateLimit({
   // MIỄN rate-limit cho endpoint ẢNH màn hình (Live Screen / Control All poll liên tục,
   // hàng chục ảnh/giây). Đã yêu cầu đăng nhập admin -> an toàn. Không tính vào rổ 300/phút,
   // nếu tính thì mở Control All ~9s là cạn rổ -> chặn oan cả login.
-  skip: (req) => req.method === 'GET' && req.originalUrl.startsWith('/api/device/snapshot/'),
+  // OPTIONS: nay limiter chạy TRƯỚC middleware CORS (để chặn body 5MB khi chưa xác thực),
+  // nên phải bỏ qua preflight — nếu không nó ăn vào rổ 300/phút của chính request thật.
+  skip: (req) => req.method === 'OPTIONS'
+    || (req.method === 'GET' && req.originalUrl.startsWith('/api/device/snapshot/')),
   message: { ok: false, error: 'Quá nhiều yêu cầu, thử lại sau.' },
 });
 

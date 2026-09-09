@@ -57,10 +57,14 @@ async function list(req, res) {
   const viewers = sessions.snapshot();
   // light=1 (vòng poll Live/Control All) hoặc API Key -> KHÔNG giải mã mật khẩu web (nhẹ + không gửi pass lặp)
   const light = req.query.light === '1' || req.viaApiKey;
+  // Mật khẩu web dạng THÔ chỉ dành cho người quản lý thiết bị. Vai trò 'viewer' (chỉ đọc)
+  // và 'developer' trước đây vẫn nhận được -> chỉ-đọc mà cầm được mật khẩu vào xem mọi máy.
+  const role = (req.admin && req.admin.role) || '';
+  const canSeePassword = !req.viaApiKey && (role === 'admin' || role === 'manager');
   const out = rows.map((d) => {
     const s = models.sanitizeForAdmin(d, { light });
     s.viewers = viewers[d.id] || 0;
-    if (req.viaApiKey) delete s.web_password; // API Key developer KHÔNG nhận mật khẩu thô
+    if (!canSeePassword) delete s.web_password; // API Key developer / vai trò chỉ đọc KHÔNG nhận mật khẩu thô
     return s;
   });
   res.json({ ok: true, devices: out });
@@ -514,6 +518,11 @@ async function runScript(req, res) {
   const ids = Array.isArray(b.ids) ? b.ids : (b.id != null ? [b.id] : []);
   const code = b.code != null ? String(b.code) : '';
   if (!ids.length || !code.trim()) return res.status(400).json({ ok: false, error: 'Thiếu thiết bị hoặc mã Lua.' });
+  // Công tắc TẮT CHẠY LUA (Lua Files → Cài đặt). Trước đây công tắc này chỉ được lưu chứ
+  // không ai kiểm -> tắt xong vẫn chạy được, tưởng đã khoá mà thật ra không khoá gì.
+  if (!require('../services/lua-files').getRunLua()) {
+    return res.status(403).json({ ok: false, error: 'Chạy Lua đang bị TẮT trong Cài đặt Lua Files.' });
+  }
   if (code.length > 200000) return res.status(413).json({ ok: false, error: 'Mã Lua quá lớn (>200KB).' });
   if (ids.length > 1000) return res.status(413).json({ ok: false, error: 'Quá nhiều thiết bị (>1000).' });
   const deviceLua = require('../services/device-lua');

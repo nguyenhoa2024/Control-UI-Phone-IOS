@@ -61,6 +61,12 @@ async function main() {
   app.all(['/view/:slug/xscreen/snapshot', '/view/:slug/xscreen/daemon_spawn', '/view/:slug/xscreen/deviceinfo'],
     (req, res) => xxProxy.httpProxy(req, res));
 
+  /* Rate-limit ĐẶT TRƯỚC body parser.
+     Trước đây nó nằm sau, nên /api/lua/upload-file (hạn 5MB) bị đọc trọn 5MB vào RAM
+     RỒI MỚI tính lượt và mới kiểm quyền — người lạ không có token vẫn ép được server
+     nuốt 5MB mỗi request. Chặn ngay từ đầu thì thân request kia không bao giờ được đọc. */
+  app.use('/api', security.apiLimiter);
+
   /* Lua Files nhận CẢ FILE nên phải tách parser riêng, mount TRƯỚC parser chung 256kb:
      · /lua/upload-file gửi RAW BYTES (không JSON) -> express.raw giữ nguyên từng byte,
        server tự đoán bảng mã. Đây là cách DUY NHẤT không hỏng chữ Việt: đi JSON thì bên gửi
@@ -90,7 +96,6 @@ async function main() {
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
   });
-  app.use('/api', security.apiLimiter);
 
   // Static: tài nguyên public
   // /static: luôn revalidate bằng ETag (no-cache) để cập nhật JS/CSS hiện ngay sau khi sửa.
@@ -128,6 +133,18 @@ async function main() {
   // Bắt lỗi tập trung
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {
+    /* Lỗi do PHÍA GỬI (JSON hỏng, body quá hạn) không phải sự cố máy chủ:
+       trả đúng mã 4xx và KHÔNG ghi Nhật ký — nếu không, ai gõ bậy vào /api cũng
+       đẻ ra một dòng 'http_error', vừa sai mã vừa làm rác log. */
+    const t = err && err.type;
+    if (t === 'entity.parse.failed' || err instanceof SyntaxError) {
+      if (res.headersSent) return;
+      return res.status(400).json({ ok: false, error: 'Dữ liệu gửi lên không hợp lệ (JSON sai).' });
+    }
+    if (t === 'entity.too.large') {
+      if (res.headersSent) return;
+      return res.status(413).json({ ok: false, error: 'Dữ liệu gửi lên quá lớn.' });
+    }
     logger.error('http_error', { message: err.message }).catch(() => {});
     if (res.headersSent) return;
     res.status(500).json({ ok: false, error: 'Lỗi máy chủ.' });

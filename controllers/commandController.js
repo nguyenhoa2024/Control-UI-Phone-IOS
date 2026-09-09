@@ -22,6 +22,13 @@ async function execute(req, res) {
   const cmd = registry.get(commandId);
   if (!cmd) return res.status(400).json({ ok: false, error: 'Lệnh không hợp lệ.' });
   if (!cmd.supported) return res.status(400).json({ ok: false, error: 'Lệnh chưa được hỗ trợ.' });
+  // Công tắc TẮT CHẠY LUA (Lua Files → Cài đặt) — chặn mọi lệnh THỰC THI mã Lua.
+  // (clipboard/chạm/điều hướng vẫn chạy bình thường; chỉ cấm chạy code.)
+  if (commandId === 'script.run' || commandId === 'script.runFile') {
+    if (!require('../services/lua-files').getRunLua()) {
+      return res.status(403).json({ ok: false, error: 'Chạy Lua đang bị TẮT trong Cài đặt Lua Files.' });
+    }
+  }
   const deviceIds = Array.isArray(b.deviceIds) ? b.deviceIds : [];
   if (!deviceIds.length) return res.status(400).json({ ok: false, error: 'Thiếu thiết bị.' });
 
