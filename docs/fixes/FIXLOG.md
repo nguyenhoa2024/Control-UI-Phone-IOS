@@ -2000,6 +2000,30 @@ Cùng thời điểm cuối phiên: LAN vẫn 195 ms, nhưng RTT WS qua Cloudfla
 chịu y hệt. Muốn xuống ~230 ms cho người dùng trong nước thì phải **bỏ qua Cloudflare** cho họ (mở cổng/IPv6 trực
 tiếp, hoặc VPS trong nước làm relay) — quyết định hạ tầng, không phải sửa mã.
 
+### 66. Hộp chọn file Lua: gập theo THƯ MỤC, bấm tên thư mục mới xổ file ra
+
+**Yêu cầu:** "ẩn các name file lua đi, khi muốn chọn thì click vào name folder đó sẽ show ra để chọn gọn hơn"
+
+Trước: danh sách PHẲNG — mở hộp là đổ hết tên file, kho vài chục file phải cuộn mới thấy hết
+(tiêu đề thư mục chỉ là nhãn chữ nhỏ, không bấm được).
+
+Nay mỗi thư mục là **một dòng bấm được**: `▸ AEON · 5 file`. Bấm mới xổ danh sách file bên trong.
+
+| Tệp | Sửa gì |
+|---|---|
+| `public/static/js/admin.js` | `caLuaListPaint` dựng `.ca-lf-grp` (dòng `.ca-lf-g` bấm được + `.ca-lf-fs` chứa file, `hidden` mặc định); thêm `caLuaGrpApply`; `caLuaListMark` đếm số file đang chọn trong từng thư mục để dòng thư mục **đang gập vẫn báo "· N chọn"**; `caLuaListFilter` lọc theo `.ca-lf-grp` và **tự xổ khi đang tìm**, xoá ô tìm thì gập lại |
+| `public/static/css/admin.css` | `.ca-lf-g` từ nhãn chữ → nút cao 40px (bấm được trên phone), mũi tên `.ca-lf-gar` xoay 90° khi mở, `.ca-lf-gc` đếm file, `.ca-lf-gsel` badge số file đang chọn, `.ca-lf-fs` thụt lề 12px |
+| `public/admin/index.html` | `admin.js?v=197`, `admin.css?v=183` |
+
+Giữ nguyên: ô tick chọn nhiều file, bấm thân dòng = chọn 1 file rồi gập hộp, ô tìm, nút Gửi file.
+Thư mục chứa file đang chọn **tự mở** khi vẽ lại danh sách (poll bản mới) → mở lại hộp là thấy ngay file đang dùng.
+
+**Kiểm chứng (Chrome ngầm, chạy đúng `admin.js` server đang phục vụ, 17/17 ĐẠT):** mặc định 0 thư mục mở /
+0 tên file hiện, cao danh sách **124px** (trước phải cuộn); bấm AEON → chỉ AEON mở, đúng 5 file; tick ô tick
+KHÔNG gập hộp; gập lại → file ẩn, nhãn vẫn "· 1 chọn"; tìm "cookie" → chỉ FB_REG hiện + tự xổ, đúng 1 file;
+xoá ô tìm → gập lại; vẽ lại → thư mục có file đang chọn tự mở; bấm thân dòng → chọn 1 file + gập hộp;
+dòng thư mục cao 40px ở cả PC 520px lẫn phone 390px.
+
 ## Đã rà, KHÔNG cần sửa
 
 - **Nén asset**: đã có `compression` ở Express + brotli/cache của Cloudflare (`cf-cache-status: REVALIDATED`, `max-age=14400`). `admin.js` 218KB tải qua tunnel chỉ 0.34s.

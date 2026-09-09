@@ -1603,12 +1603,27 @@ function caLuaListPaint(sel, files) {
   if (!files.length) { box.innerHTML = '<div class="ca-lf-empty">Lua Files đang trống — dán code vào ô bên dưới</div>'; return; }
   const byDir = {};
   files.forEach((x) => { const i = x.path.lastIndexOf('/'); const d = i < 0 ? '(gốc)' : x.path.slice(0, i); (byDir[d] = byDir[d] || []).push(x); });
+  /* THƯ MỤC GẬP LẠI mặc định: mở hộp chỉ thấy vài dòng thư mục, bấm tên thư mục mới xổ file ra.
+     Kho vài chục file thì danh sách phẳng dài lê thê, phải cuộn mới thấy hết. */
   box.innerHTML = Object.keys(byDir).sort().map((d) =>
-    '<div class="ca-lf-g">' + esc(d) + '</div>' + byDir[d].map((x) =>
-      '<button type="button" class="ca-lf-i" data-p="' + esc(x.path) + '" title="' + esc(x.path) + '">' +
-        '<span class="ca-lf-ck" title="Tick để GỬI NHIỀU FILE cùng lúc"></span>' +
-        '<span class="ca-lf-n">' + esc(x.name) + '</span><span class="ca-lf-s">' + Math.round(x.size / 1024) + ' KB</span></button>').join('')
+    '<div class="ca-lf-grp" data-d="' + esc(d) + '">' +
+      '<button type="button" class="ca-lf-g" aria-expanded="false" title="' + esc(d) + ' — bấm để xem file bên trong">' +
+        '<span class="ca-lf-gar">▸</span><span class="ca-lf-gn">' + esc(d) + '</span>' +
+        '<span class="ca-lf-gsel" hidden></span><span class="ca-lf-gc">' + byDir[d].length + ' file</span>' +
+      '</button>' +
+      '<div class="ca-lf-fs" hidden>' + byDir[d].map((x) =>
+        '<button type="button" class="ca-lf-i" data-p="' + esc(x.path) + '" title="' + esc(x.path) + '">' +
+          '<span class="ca-lf-ck" title="Tick để GỬI NHIỀU FILE cùng lúc"></span>' +
+          '<span class="ca-lf-n">' + esc(x.name) + '</span><span class="ca-lf-s">' + Math.round(x.size / 1024) + ' KB</span></button>').join('') +
+      '</div>' +
+    '</div>'
   ).join('');
+  box.querySelectorAll('.ca-lf-g').forEach((g) => g.addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const grp = g.closest('.ca-lf-grp');
+    grp.dataset.open = grp.dataset.open === '1' ? '0' : '1';
+    caLuaGrpApply(grp, !!sel._caQ);
+  }));
   // Hai thao tác trên cùng 1 dòng:
   //   · bấm Ô TICK  -> thêm/bớt file vào danh sách GỬI NHIỀU, panel giữ nguyên để tick tiếp
   //   · bấm THÂN DÒNG -> chọn đúng 1 file rồi gập panel (đường nhanh cũ, để Chạy thẳng file)
@@ -1626,6 +1641,16 @@ function caLuaListPaint(sel, files) {
     if (sel._caClose) sel._caClose();               // chọn xong thì gập lại như select thật
   }));
   caLuaListMark(sel);
+  // Mở sẵn thư mục đang có file được chọn -> mở lại hộp là thấy ngay file mình đang dùng
+  box.querySelectorAll('.ca-lf-grp.sel').forEach((grp) => { grp.dataset.open = '1'; caLuaGrpApply(grp, !!sel._caQ); });
+}
+
+/* Đóng/mở một thư mục. Đang TÌM thì luôn xổ ra (để thấy kết quả), xoá ô tìm thì trả lại trạng thái người dùng. */
+function caLuaGrpApply(grp, searching) {
+  const open = grp.dataset.open === '1' || !!searching;
+  grp.classList.toggle('open', open);
+  const fs = grp.querySelector('.ca-lf-fs'); if (fs) fs.hidden = !open;
+  const g = grp.querySelector('.ca-lf-g'); if (g) g.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 /* Danh sách file đang tick -> mảng path (nút "Gửi file" dùng để gửi nhiều file 1 lần) */
 function caLuaPaths(sel) { return sel && sel._caSet ? Array.from(sel._caSet) : (sel && sel.value ? [sel.value] : []); }
@@ -1648,6 +1673,13 @@ function caLuaListMark(sel) {
   // select tự đổi (poll bản mới / nạp lại danh sách) mà Set chưa theo kịp -> đồng bộ lại
   if (set.size <= 1 && (set.size === 1 ? Array.from(set)[0] : '') !== sel.value) { set.clear(); if (sel.value) set.add(sel.value); }
   box.querySelectorAll('.ca-lf-i').forEach((b) => b.classList.toggle('on', set.has(b.dataset.p)));
+  // Thư mục đang gập vẫn cho biết bên trong có mấy file được chọn (khỏi mở từng cái ra dò)
+  box.querySelectorAll('.ca-lf-grp').forEach((grp) => {
+    const n = [...grp.querySelectorAll('.ca-lf-i')].filter((b) => set.has(b.dataset.p)).length;
+    const s = grp.querySelector('.ca-lf-gsel');
+    if (s) { s.textContent = n ? ('· ' + n + ' chọn') : ''; s.hidden = !n; }
+    grp.classList.toggle('sel', !!n);
+  });
   const cur = sel._caCur;
   if (cur) {
     cur.textContent = set.size > 1 ? ('Đã chọn ' + set.size + ' file') : (set.size === 1 ? Array.from(set)[0].split('/').pop() : '— Dán code bên dưới —');
@@ -1692,12 +1724,13 @@ function caLuaDropWire(sel, root) {
 function caLuaListFilter(sel, q) {
   const box = sel && sel._caList; if (!box) return;
   const s = String(q || '').trim().toLowerCase();
+  sel._caQ = s;
   let shown = 0;
   box.querySelectorAll('.ca-lf-i').forEach((b) => { const ok = !s || b.dataset.p.toLowerCase().indexOf(s) >= 0; b.style.display = ok ? '' : 'none'; if (ok) shown++; });
-  box.querySelectorAll('.ca-lf-g').forEach((g) => {   // nhóm không còn file nào -> ẩn luôn tiêu đề nhóm
-    let x = g.nextElementSibling, any = false;
-    while (x && x.classList.contains('ca-lf-i')) { if (x.style.display !== 'none') { any = true; break; } x = x.nextElementSibling; }
-    g.style.display = any ? '' : 'none';
+  box.querySelectorAll('.ca-lf-grp').forEach((grp) => {   // thư mục không còn file khớp -> ẩn cả dòng thư mục
+    const any = [...grp.querySelectorAll('.ca-lf-i')].some((b) => b.style.display !== 'none');
+    grp.style.display = any ? '' : 'none';
+    caLuaGrpApply(grp, !!s);                             // đang tìm -> xổ ra; xoá ô tìm -> gập lại như cũ
   });
   const em = box.querySelector('.ca-lf-none'); if (em) em.remove();
   if (!shown && box.querySelector('.ca-lf-i')) box.insertAdjacentHTML('beforeend', '<div class="ca-lf-empty ca-lf-none">Không có file khớp "' + esc(s) + '"</div>');

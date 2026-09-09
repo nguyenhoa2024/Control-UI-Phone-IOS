@@ -781,7 +781,19 @@ body.ca-light .ca-cd-chips button{color:#475569}
 .ca-lf-q{width:100%;height:36px;padding:0 12px;margin-bottom:7px;border-radius:9px;border:1px solid var(--ca-line);background:var(--ca-card2);color:var(--ca-tx);font:inherit;font-size:16px;outline:none;transition:.15s}
 .ca-lf-q:focus{border-color:var(--ca-acc)}
 .ca-lf-list{max-height:200px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;font-size:.82rem;color:var(--ca-tx2)}
-.ca-lf-g{padding:6px 8px 3px;font-size:.7rem;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:var(--ca-tx2);opacity:.75}
+/* DÒNG THƯ MỤC — bấm để xổ/gập danh sách file bên trong (mặc định gập cho gọn) */
+.ca-lf-grp+.ca-lf-grp{margin-top:2px}
+.ca-lf-g{display:flex;align-items:center;gap:9px;width:100%;min-height:40px;padding:8px 10px;border:1px solid transparent;border-radius:9px;
+  background:transparent;color:var(--ca-tx);font:inherit;font-size:.84rem;font-weight:600;text-align:left;cursor:pointer;transition:.12s;-webkit-tap-highlight-color:transparent}
+.ca-lf-g:hover{background:var(--ca-card2);border-color:var(--ca-line)}
+.ca-lf-grp.open>.ca-lf-g{color:var(--ca-acc)}
+.ca-lf-gar{flex:none;font-size:.78rem;line-height:1;color:var(--ca-tx2);transition:transform .15s}
+.ca-lf-grp.open .ca-lf-gar{transform:rotate(90deg);color:var(--ca-acc)}
+.ca-lf-gn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ca-lf-gc{flex:none;font-size:.72rem;color:var(--ca-tx2);font-variant-numeric:tabular-nums}
+.ca-lf-grp.open .ca-lf-gc{color:var(--ca-acc)}
+.ca-lf-gsel{flex:none;font-size:.72rem;font-weight:700;color:var(--ca-acc)}   /* thư mục đang gập vẫn cho biết có mấy file được chọn */
+.ca-lf-fs{padding-left:12px}
 .ca-lf-i{display:flex;align-items:center;gap:10px;width:100%;min-height:42px;padding:9px 10px;border:1px solid transparent;border-radius:9px;
   background:transparent;color:var(--ca-tx);font:inherit;font-size:.86rem;text-align:left;cursor:pointer;transition:.12s;-webkit-tap-highlight-color:transparent}
 .ca-lf-i:hover{background:var(--ca-card2);border-color:var(--ca-line)}
