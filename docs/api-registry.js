@@ -738,6 +738,40 @@ const endpoints = [
     responses: { 200: { example: { ok: true, enabled: true } } },
     errors: [ERR[500]],
   }),
+  ep({
+    id: 'reg_mail_domains', group: 'Reg', method: 'GET', path: '/api/reg/mail-domains',
+    auth: 'public',
+    summary: { vi: 'Đầu Gmail đang bật', en: 'Enabled mail domains' },
+    description: {
+      vi: 'Danh sách ĐẦU GMAIL / site lấy mail (VD gmail94.com, checkotpgmail.live) đang BẬT ở trang Setting REG — phone chỉ dùng các đầu mail có trong danh sách này. Thêm / bật / tắt / xoá trên web có hiệu lực ngay ở lần gọi kế tiếp. Rỗng = không có đầu mail nào đang bật.',
+      en: 'Mail domains / mail sites (e.g. gmail94.com, checkotpgmail.live) currently ENABLED on the Setting REG page — the phone should only use domains in this list. Changes on the web apply on the next call. Empty = none enabled.',
+    },
+    responses: { 200: { example: { ok: true, domains: ['gmail94.com', 'checkotpgmail.live'] } } },
+    errors: [ERR[500]],
+  }),
+  ep({
+    id: 'reg_config', group: 'Reg', method: 'GET', path: '/api/reg/config',
+    auth: 'public',
+    summary: { vi: 'Toàn bộ cấu hình REG (phương thức + site)', en: 'Full REG config (methods + sites)' },
+    description: {
+      vi: 'Phone gọi 1 lần lấy TẤT CẢ: Reg/Restore đang bật hay tắt, phương thức verify nào đang BẬT (mail / hotmail / phone / icloud …) và danh sách SITE ĐANG BẬT để lấy mail / lấy số của TỪNG phương thức (bật/tắt ở trang Setting REG). '
+        + 'Cách dùng: chỉ dùng config.<phương thức> có enabled=true, và chỉ lấy mail/số từ các site trong sites của phương thức đó. '
+        + 'Phương thức mới thêm sau này tự xuất hiện trong config, không cần đổi API. Thêm ?method=mail để chỉ lấy 1 phương thức.',
+      en: 'One call returns EVERYTHING: Reg/Restore switches, which verify methods are ENABLED, and the ENABLED sites to get mail / phone numbers from for EACH method. '
+        + 'Only use config.<method> with enabled=true and only the sites listed for it. New methods appear automatically. Add ?method=mail for a single method.',
+    },
+    query: [{ name: 'method', type: 'string', required: false, desc: { vi: 'Chỉ lấy 1 phương thức (mail, hotmail, phone, icloud…)', en: 'Only this method' } }],
+    responses: { 200: { example: {
+      ok: true, regAccount: true, restoreAccount: true, methods: ['mail', 'phone'],
+      config: {
+        mail: { label: 'Gmail', enabled: true, sites: ['gmail94.com', 'checkotpgmail.live'] },
+        hotmail: { label: 'Hotmail', enabled: false, sites: [] },
+        phone: { label: 'Phone', enabled: true, sites: ['viotp.com'] },
+        icloud: { label: 'iCloud', enabled: false, sites: [] },
+      },
+    } } },
+    errors: [{ code: 404, message: 'Not Found', example: { ok: false, error: 'Không có phương thức "abc".' } }, ERR[500]],
+  }),
 ];
 
 /* ============================ WEBSOCKET ============================ */

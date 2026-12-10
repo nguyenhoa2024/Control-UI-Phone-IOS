@@ -108,6 +108,12 @@ async function main() {
   // Route khách (trang xem + API khách)
   app.use('/', clientRoutes);
 
+  // Device Proxy Manager (module độc lập, modules/device-proxy) — PHẢI đặt trước router /api cũ
+  // vì router cũ chặn mọi /api/* bằng requireAdmin (phone dùng Device Token). Lỗi module không làm sập server.
+  try { require('./modules/device-proxy').mount(app); } catch (e) { logger.error('device_proxy_mount', { message: e.message }).catch(() => {}); }
+  // AI Device Debug Center (module độc lập, modules/device-debug) — cùng lý do phải đặt trước router /api cũ.
+  try { require('./modules/device-debug').mount(app); } catch (e) { logger.error('device_debug_mount', { message: e.message }).catch(() => {}); }
+
   // API admin
   app.use('/api', apiRoutes);
 

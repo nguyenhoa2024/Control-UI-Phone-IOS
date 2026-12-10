@@ -48,6 +48,10 @@ const COMMANDS = [
   // Location  (gps.fake / gps.clear — đã xác minh)
   { id: 'location.set', label: 'Set Location', cat: 'location', supported: true, payload: ['lat', 'lng'] },
   { id: 'location.clear', label: 'Clear Location', cat: 'location', supported: true },
+  // Dịch vụ định vị iOS (Cài đặt > Quyền riêng tư > Dịch vụ định vị). XXTouch không có hàm sẵn ->
+  // ghi pref LocationServicesEnabledIn8.0 + khởi động lại locationd; đã xác minh bằng ảnh Cài đặt (iOS 15.8.5 & 16.1.2).
+  { id: 'location.servicesOn', label: 'Bật định vị', cat: 'location', supported: true, timeout: 15000 },
+  { id: 'location.servicesOff', label: 'Tắt định vị', cat: 'location', supported: true, timeout: 15000 },
   // Apps
   { id: 'app.list', label: 'DS app', cat: 'app', supported: true },
   { id: 'app.open', label: 'Mở app', cat: 'app', supported: true, payload: ['bundle'] },

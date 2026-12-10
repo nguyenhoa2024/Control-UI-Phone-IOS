@@ -2023,7 +2023,7 @@ function caSetupGroups(active) {
   const cnt = (g) => active.filter((d) => { const dg = map[String(d.id)] || ''; return g === '' ? true : (g === '__none__' ? !dg : dg === g); }).length;
   // Chip CHỈ có tên + số máy (không nhét nút × vào trong -> hàng chip gọn, không rối mắt).
   // Muốn xoá nhóm: CHUỘT PHẢI vào chip (hoặc nhấn giữ trên điện thoại) -> hiện menu Xoá nhóm.
-  const chip = (key, label, count, del) => `<button class="ca-gchip${state.caGroup === key ? ' on' : ''}${del ? ' del' : ''}" data-g="${esc(key)}" title="${esc(label)} · ${count} máy${del ? ' · chuột phải để xoá nhóm' : ''}">` +
+  const chip = (key, label, count, del) => `<button class="ca-gchip${state.caGroup === key ? ' on' : ''}${del ? ' del' : ''}" data-g="${esc(key)}" title="${esc(label)} · ${count} máy${del ? ' · kéo để đổi thứ tự · chuột phải để xoá nhóm' : ''}">` +
     `<span class="ca-gtx">${esc(label)}</span><span class="ca-gn">${count}</span></button>`;
   let html = chip('', 'Tất cả', active.length, false);
   if (names.length) html += '<span class="ca-gsep"></span>';   // vạch ngăn: "Tất cả" | các nhóm
@@ -2042,22 +2042,71 @@ function caSetupGroups(active) {
   }));
   // XOÁ NHÓM: chuột phải vào chip -> menu "Xoá nhóm". Trên điện thoại: NHẤN GIỮ ~0.5s.
   // (Trước đây mỗi chip đeo 1 dấu × -> hàng chip rối và dễ bấm nhầm khi đang lọc nhanh.)
+  // KÉO THẢ SẮP XẾP NHÓM: chuột -> nhấn & kéo; cảm ứng -> nhấn giữ 0.5s rồi kéo (giữ mà không kéo = menu Xoá nhóm).
+  const wrap = bar.querySelector('.ca-gwrap');
+  const dragMove = (b, x, y) => {
+    if (wrap && wrap.scrollWidth > wrap.clientWidth) { // màn hẹp: chip cuộn ngang -> tự cuộn khi kéo sát mép
+      const wr = wrap.getBoundingClientRect();
+      if (x < wr.left + 28) wrap.scrollLeft -= 10; else if (x > wr.right - 28) wrap.scrollLeft += 10;
+    }
+    const others = Array.from(bar.querySelectorAll('.ca-gchip.del')).filter((c) => c !== b);
+    let before = null;
+    for (const c of others) { const r = c.getBoundingClientRect(); if (y < r.top || (y <= r.bottom && x < r.left + r.width / 2)) { before = c; break; } }
+    if (before) { if (b.nextElementSibling !== before) wrap.insertBefore(b, before); }
+    else if (others.length) { const last = others[others.length - 1]; if (last.nextElementSibling !== b) last.after(b); }
+  };
+  const dragEnd = (b) => {
+    b.classList.remove('ca-gdrag'); bar.classList.remove('ca-gsorting');
+    const order = Array.from(bar.querySelectorAll('.ca-gchip.del')).map((c) => c.dataset.g);
+    const g = caGroupsLoad();
+    const next = order.filter((n) => g.names.indexOf(n) >= 0).concat(g.names.filter((n) => order.indexOf(n) < 0));
+    if (next.join('\u0001') !== g.names.join('\u0001')) { caGroupsSave(next, g.map); toast('Đã đổi thứ tự nhóm', 'ok'); }
+    setTimeout(() => caSetupGroups(state.caActive || active), 0); // vẽ lại sau khi click (nếu có) đã bị nuốt
+  };
   bar.querySelectorAll('.ca-gchip.del').forEach((b) => {
     const openMenu = (x, y) => caGroupMenu(x, y, b.dataset.g, active);
     b.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); openMenu(e.clientX, e.clientY); });
-    // Nhấn giữ cho cảm ứng — nhả tay/di ngón trước 500ms thì huỷ, coi như bấm lọc bình thường
-    let t = null;
+    // Chuột / bút: kéo quá 5px mới tính là kéo (bấm thường vẫn là lọc)
+    b.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch' || e.button !== 0) return;
+      const x0 = e.clientX, y0 = e.clientY; let on = false;
+      const mv = (ev) => {
+        if (!on) { if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 6) return; on = true; b.classList.add('ca-gdrag'); bar.classList.add('ca-gsorting'); }
+        ev.preventDefault(); dragMove(b, ev.clientX, ev.clientY);
+      };
+      const up = () => {
+        document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+        if (on) { b._caLongDone = true; setTimeout(() => { b._caLongDone = false; }, 60); dragEnd(b); }
+      };
+      document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+    });
+    // Cảm ứng: nhấn giữ 500ms -> chip "nhấc lên"; kéo đi = đổi chỗ, nhả tay tại chỗ = menu Xoá nhóm.
+    // Di ngón trước 500ms -> huỷ (để vuốt cuộn hàng chip như bình thường).
+    let t = null, armed = false, moved = false, p0 = null;
     const cancel = () => { if (t) { clearTimeout(t); t = null; } };
     b.addEventListener('touchstart', (ev) => {
-      cancel(); b._caLongDone = false;                  // chạm mới -> xoá cờ cũ, không nuốt nhầm cú bấm sau
-      const p0 = ev.touches && ev.touches[0];
+      cancel(); b._caLongDone = false; armed = false; moved = false; // chạm mới -> xoá cờ cũ
+      p0 = ev.touches && ev.touches[0] ? { x: ev.touches[0].clientX, y: ev.touches[0].clientY } : null;
       t = setTimeout(() => {
-        t = null; b._caLongDone = true;                 // chặn click lọc phát sinh sau khi nhả tay
-        const r = b.getBoundingClientRect();
-        openMenu(p0 ? p0.clientX : r.left + 10, p0 ? p0.clientY : r.bottom);
+        t = null; armed = true; b._caLongDone = true;   // chặn click lọc phát sinh sau khi nhả tay
+        b.classList.add('ca-gdrag'); bar.classList.add('ca-gsorting');
+        try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) {}
       }, 500);
     }, { passive: true });
-    ['touchend', 'touchmove', 'touchcancel'].forEach((k) => b.addEventListener(k, cancel, { passive: true }));
+    b.addEventListener('touchmove', (ev) => {
+      if (!armed) { cancel(); return; }
+      ev.preventDefault();                                // đang kéo -> không cuộn trang
+      const tc = ev.touches && ev.touches[0]; if (!tc) return;
+      if (!moved && p0 && Math.abs(tc.clientX - p0.x) + Math.abs(tc.clientY - p0.y) < 8) return;
+      moved = true; dragMove(b, tc.clientX, tc.clientY);
+    }, { passive: false });
+    const tEnd = (ev) => {
+      cancel(); if (!armed) return; armed = false;
+      if (ev && ev.cancelable) ev.preventDefault();       // chặn mousedown/click giả sau khi nhả tay (nếu không sẽ đóng ngay menu vừa mở)
+      if (moved) dragEnd(b);
+      else { b.classList.remove('ca-gdrag'); bar.classList.remove('ca-gsorting'); const r = b.getBoundingClientRect(); openMenu(p0 ? p0.x : r.left + 10, p0 ? p0.y : r.bottom); }
+    };
+    b.addEventListener('touchend', tEnd); b.addEventListener('touchcancel', tEnd);
   });
   const add = bar.querySelector('.ca-gadd');
   if (add) add.addEventListener('click', () => {
@@ -2535,35 +2584,56 @@ async function renderRegSetting(c) {
   // Công tắc thứ hai, độc lập: cho phép phone KHÔI PHỤC tài khoản.
   let restoreAccount = !!(data && data.restoreAccount);
   c.innerHTML = `
-    <div class="reg-wrap">
-      <div class="reg-master ${regAccount ? 'on' : 'off'}">
-        <div class="reg-master-l">
-          <div class="reg-master-title"><i class="bi bi-person-plus"></i> Reg Account</div>
-          <div class="reg-master-sub">Bật/Tắt cho phép phone đăng ký tài khoản</div>
+    <div class="reg-wrap reg-v2">
+      <section class="reg-card">
+        <div class="reg-card-h"><div class="reg-card-t"><i class="bi bi-toggles"></i> Công tắc chung</div></div>
+        <div class="reg-master ${regAccount ? 'on' : 'off'}">
+          <div class="reg-master-l">
+            <span class="reg-ico"><i class="bi bi-person-plus"></i></span>
+            <div class="reg-master-txt"><div class="reg-master-title">Reg Account</div><div class="reg-master-sub">Cho phép phone đăng ký tài khoản</div></div>
+          </div>
+          <div class="reg-master-r">
+            <span class="reg-master-state">${regAccount ? 'ĐANG BẬT' : 'ĐANG TẮT'}</span>
+            <button class="reg-switch ${regAccount ? 'on' : ''}" data-master aria-label="Bật/tắt Reg Account"><span class="reg-switch-knob"></span></button>
+          </div>
         </div>
-        <div class="reg-master-r">
-          <span class="reg-master-state">${regAccount ? 'ĐANG BẬT' : 'ĐANG TẮT'}</span>
-          <button class="reg-switch ${regAccount ? 'on' : ''}" data-master aria-label="Bật/tắt Reg Account"><span class="reg-switch-knob"></span></button>
+        <div class="reg-master ${restoreAccount ? 'on' : 'off'}" data-card="restore">
+          <div class="reg-master-l">
+            <span class="reg-ico"><i class="bi bi-arrow-counterclockwise"></i></span>
+            <div class="reg-master-txt"><div class="reg-master-title">Restore Account</div><div class="reg-master-sub">Cho phép phone khôi phục tài khoản</div></div>
+          </div>
+          <div class="reg-master-r">
+            <span class="reg-master-state">${restoreAccount ? 'ĐANG BẬT' : 'ĐANG TẮT'}</span>
+            <button class="reg-switch ${restoreAccount ? 'on' : ''}" data-restore aria-label="Bật/tắt Restore Account"><span class="reg-switch-knob"></span></button>
+          </div>
         </div>
-      </div>
-    <div class="reg-master ${restoreAccount ? 'on' : 'off'}" data-card="restore">
-      <div class="reg-master-l">
-        <div class="reg-master-title"><i class="bi bi-arrow-counterclockwise"></i> Restore Account</div>
-        <div class="reg-master-sub">Bật/Tắt cho phép phone khôi phục tài khoản</div>
-      </div>
-      <div class="reg-master-r">
-        <span class="reg-master-state">${restoreAccount ? 'ĐANG BẬT' : 'ĐANG TẮT'}</span>
-        <button class="reg-switch ${restoreAccount ? 'on' : ''}" data-restore aria-label="Bật/tắt Restore Account"><span class="reg-switch-knob"></span></button>
-      </div>
-    </div>
+      </section>
 
-      <div class="reg-head"><i class="bi bi-shield-check"></i> Server Mail — chọn phương thức verify</div>
-      <div class="reg-sub">Bấm để BẬT (<b class="text-success">xanh</b>) / TẮT (<b class="text-danger">đỏ</b>). Cái nào TẮT sẽ <b>không</b> trả về cho phone.</div>
-      <div class="reg-grid">
-        ${st.map((m) => `<button class="reg-tog ${m.enabled ? 'on' : 'off'}" data-key="${esc(m.key)}">
-          <span class="reg-dot"></span><span class="reg-name">${esc(m.label)}</span><span class="reg-state">${m.enabled ? 'BẬT' : 'TẮT'}</span>
-        </button>`).join('')}
-      </div>
+      <section class="reg-card">
+        <div class="reg-card-h"><div class="reg-card-t"><i class="bi bi-shield-check"></i> Phương thức verify</div><span class="reg-card-note">Bấm để bật/tắt · TẮT = không trả về phone</span></div>
+        <div class="reg-grid">
+          ${st.map((m) => `<button class="reg-tog ${m.enabled ? 'on' : 'off'}" data-key="${esc(m.key)}">
+            <span class="reg-dot"></span><span class="reg-name">${esc(m.label)}</span><span class="reg-state">${m.enabled ? 'BẬT' : 'TẮT'}</span>
+          </button>`).join('')}
+        </div>
+      </section>
+
+      <section class="reg-card">
+        <div class="reg-card-h"><div class="reg-card-t"><i class="bi bi-globe2"></i> Site lấy mail / số</div><span class="reg-card-note">Mỗi phương thức một danh sách riêng</span></div>
+        <div class="reg-site-tabs" id="regSiteTabs" role="tablist"></div>
+        <div class="reg-dom-add">
+          <div class="input-group reg-dom-in">
+            <input id="regDomIn" class="form-control" autocomplete="off" aria-label="Tên miền site">
+            <button class="btn btn-primary" id="regDomAdd"><i class="bi bi-plus-lg"></i> Thêm</button>
+          </div>
+          <div class="reg-dom-bulk">
+            <button class="btn btn-outline-success" id="regDomOn" title="Bật tất cả site của phương thức này"><i class="bi bi-check2-all"></i> Bật hết</button>
+            <button class="btn btn-outline-danger" id="regDomOff" title="Tắt tất cả site của phương thức này"><i class="bi bi-slash-circle"></i> Tắt hết</button>
+          </div>
+        </div>
+        <div class="reg-hint">Nhập tên miền (VD gmail94.com), nhiều cái cách nhau dấu phẩy, Enter để thêm. Bấm vào site để bật/tắt.</div>
+        <div class="reg-grid reg-dom-grid" id="regDomGrid"></div>
+      </section>
     </div>`;
   const px = $('#pageExtra'); if (px) px.innerHTML = '<span class="badge badge-on"><i class="bi bi-shield-check"></i> Setting REG</span>';
   const save = async () => { try { await api('/reg/settings', { method: 'POST', body: { regAccount, restoreAccount, methods: st } }); toast('Đã lưu', 'ok'); return true; } catch (e) { toast('Lưu lỗi: ' + e.message, 'err'); return false; } };
@@ -2597,6 +2667,83 @@ async function renderRegSetting(c) {
     btn.classList.toggle('on', m.enabled); btn.classList.toggle('off', !m.enabled); btn.querySelector('.reg-state').textContent = m.enabled ? 'BẬT' : 'TẮT';
     if (!(await save())) { m.enabled = prev; btn.classList.toggle('on', m.enabled); btn.classList.toggle('off', !m.enabled); btn.querySelector('.reg-state').textContent = m.enabled ? 'BẬT' : 'TẮT'; }
   }));
+
+  // Site lấy mail / số THEO TỪNG PHƯƠNG THỨC: chọn tab phương thức -> thêm / bật-tắt / xoá site.
+  // Chỉ gửi { sites: { <key>: [...] } } của phương thức đang chọn -> mọi thứ khác giữ nguyên.
+  const allSites = {};
+  st.forEach((m) => { allSites[m.key] = (((data && data.sites) || {})[m.key] || []).map((d) => ({ domain: d.domain, enabled: !!d.enabled })); });
+  let cur = (() => { try { const k = localStorage.getItem('reg_site_method'); if (k && allSites[k]) return k; } catch (_) {} return st[0] && st[0].key; })();
+  let doms = allSites[cur] || [];
+  const grid = c.querySelector('#regDomGrid'); const tabs = c.querySelector('#regSiteTabs');
+  const labelOf = (k) => { const m = st.find((x) => x.key === k); return m ? m.label : k; };
+  const paintTabs = () => {
+    allSites[cur] = doms;
+    tabs.innerHTML = st.map((m) => { const l = allSites[m.key] || []; const on = l.filter((d) => d.enabled).length;
+      return `<button class="reg-site-tab ${m.key === cur ? 'active' : ''} ${m.enabled ? 'm-on' : 'm-off'}" role="tab" aria-selected="${m.key === cur}" data-mkey="${esc(m.key)}" title="${esc(m.label)} — phương thức đang ${m.enabled ? 'BẬT' : 'TẮT'}">
+        <span class="reg-site-dot"></span>${esc(m.label)}<span class="reg-site-cnt">${on}/${l.length}</span></button>`; }).join('');
+    const tot = st.reduce((a, m) => a + (allSites[m.key] || []).filter((d) => d.enabled).length, 0);
+    const px2 = $('#pageExtra'); if (px2) px2.innerHTML = `<span class="badge badge-on"><i class="bi bi-shield-check"></i> Setting REG</span> <span class="badge badge-on"><i class="bi bi-globe2"></i> ${tot} site đang bật</span>`;
+  };
+  const paintDoms = () => {
+    const lab = esc(labelOf(cur)); const mOn = (st.find((x) => x.key === cur) || {}).enabled;
+    grid.innerHTML = (mOn ? '' : `<div class="reg-site-warn"><i class="bi bi-exclamation-triangle"></i> Phương thức <b>${lab}</b> đang TẮT ở Server Mail — phone sẽ không dùng các site này cho tới khi bật lại.</div>`)
+      + (doms.map((d, i) => `<div class="reg-tog reg-dom ${d.enabled ? 'on' : 'off'}" role="button" tabindex="0" data-dom="${i}" title="Bấm để ${d.enabled ? 'TẮT' : 'BẬT'}">
+        <span class="reg-dot"></span><span class="reg-name" title="${esc(d.domain)}">${esc(d.domain)}</span><span class="reg-state">${d.enabled ? 'BẬT' : 'TẮT'}</span>
+        <span class="reg-dom-del" data-del="${i}" role="button" title="Xoá site này"><i class="bi bi-x-lg"></i></span>
+      </div>`).join('') || `<div class="reg-empty"><i class="bi bi-inbox"></i> ${lab} chưa có site nào — nhập tên miền ở trên rồi bấm Thêm.</div>`);
+    paintTabs();
+  };
+  const saveDoms = async (prev) => {
+    const key = cur; paintDoms();
+    try {
+      const r = await api('/reg/settings', { method: 'POST', body: { sites: { [key]: allSites[key] } } });
+      allSites[key] = ((r.sites || {})[key] || allSites[key]).map((d) => ({ domain: d.domain, enabled: !!d.enabled }));
+      if (key === cur) doms = allSites[key];
+      paintDoms(); toast('Đã lưu', 'ok');
+    } catch (e) { allSites[key] = prev; if (key === cur) doms = prev; paintDoms(); toast('Lưu lỗi: ' + e.message, 'err'); }
+  };
+  tabs.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-mkey]'); if (!b || b.dataset.mkey === cur) return;
+    allSites[cur] = doms; cur = b.dataset.mkey; doms = allSites[cur] || (allSites[cur] = []);
+    try { localStorage.setItem('reg_site_method', cur); } catch (_) {}
+    paintDoms();
+  });
+  // Bật/tắt phương thức ở Server Mail -> cập nhật chấm trạng thái trên tab + cảnh báo.
+  c.querySelectorAll('.reg-grid:not(.reg-dom-grid) .reg-tog').forEach((b) => b.addEventListener('click', () => setTimeout(paintDoms, 0)));
+  const snap = () => doms.map((d) => ({ ...d }));
+  const cleanDom = (v) => {
+    const d = String(v || '').trim().toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/^.*@/, '').replace(/[/?#].*$/, '').replace(/:\d+$/, '').replace(/\.+$/, '');
+    return /^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(d) ? d : '';
+  };
+  const addDoms = () => {
+    const inp = c.querySelector('#regDomIn'); const parts = inp.value.split(/[\s,;]+/).filter(Boolean);
+    if (!parts.length) return;
+    const bad = []; const prev = snap(); let added = 0;
+    parts.forEach((p) => { const d = cleanDom(p); if (!d) { bad.push(p); return; } if (!doms.some((x) => x.domain === d)) { doms.push({ domain: d, enabled: true }); added++; } });
+    if (bad.length) toast('Tên miền không hợp lệ: ' + bad.join(', '), 'err');
+    if (added) { inp.value = ''; saveDoms(prev); } else if (!bad.length) toast('Site đã có trong danh sách', 'err');
+  };
+  c.querySelector('#regDomAdd').addEventListener('click', addDoms);
+  c.querySelector('#regDomIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addDoms(); } });
+  const setAll = (on) => { if (!doms.length || doms.every((d) => d.enabled === on)) return; const prev = snap(); doms.forEach((d) => { d.enabled = on; }); saveDoms(prev); };
+  c.querySelector('#regDomOn').addEventListener('click', () => setAll(true));
+  c.querySelector('#regDomOff').addEventListener('click', () => setAll(false));
+  const onTile = (e) => {
+    const del = e.target.closest('[data-del]');
+    if (del) {
+      e.stopPropagation(); const d = doms[Number(del.dataset.del)]; if (!d) return;
+      confirmDialog({ title: 'Xoá site?', subject: d.domain, message: `Gỡ khỏi danh sách ${labelOf(cur)}.`, confirmText: 'Xoá', confirmIcon: 'bi-trash3' }).then((ok) => {
+        if (!ok) return; const i = doms.indexOf(d); if (i < 0) return; // tìm lại theo đối tượng: danh sách có thể đã đổi trong lúc hộp đang mở
+        const prev = snap(); doms.splice(i, 1); saveDoms(prev);
+      });
+      return;
+    }
+    const t = e.target.closest('[data-dom]'); if (!t) return;
+    const prev = snap(); const d = doms[Number(t.dataset.dom)]; d.enabled = !d.enabled; saveDoms(prev);
+  };
+  grid.addEventListener('click', onTile);
+  grid.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-dom]')) { e.preventDefault(); onTile(e); } });
+  paintDoms();
 }
 
 /* ----------------------------- SETTINGS ----------------------------- */

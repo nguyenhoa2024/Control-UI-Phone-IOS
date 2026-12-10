@@ -2075,3 +2075,44 @@ Hộp Control All: PC 700×485 → **860×645** (ô code 300 → 460).
 - **Chưa test** vì sẽ đổi trạng thái máy hoặc rớt kết nối: wifi on/off, chế độ máy bay, bluetooth, restart, respring, xoá data app.
 - **`navigation.appSwitcher`, `power.lock`, `power.wake`** vẫn chạy qua Lua nên phụ thuộc slot script — đã có chờ + thử lại nhưng máy đang chạy script dài thì vẫn phải dừng script trước.
 
+
+### 68. Setting REG: thêm mục "Đầu Gmail — site lấy mail" (bật/tắt từng đầu mail)
+
+**Yêu cầu:** "có nhiều đầu gmail khác nhau để dễ on off các site, ví dụ gmail94.com, checkotpgmail.live"
+
+| Lớp | Tệp | Nội dung |
+|---|---|---|
+| Lưu | `services/reg-settings.js` | khoá mới `mailDomains: [{domain, enabled}]` trong `database/reg-settings.json`; `cleanDomain()` chuẩn hoá (bỏ http://, @, đường dẫn, cổng; viết thường; bỏ trùng; tối đa 200); `saveAll()` thêm tham số thứ 4 — không truyền thì GIỮ NGUYÊN |
+| Xử lý | `controllers/regController.js` | `get`/`save` mang thêm `mailDomains`; thêm `publicMailDomains` |
+| Đường dẫn | `routes/api.js` | `GET /api/reg/mail-domains` -> `{ok, domains:[...đang BẬT]}` — khối công khai, cạnh `/api/reg/methods` |
+| Giao diện | `public/static/js/admin.js` | ô nhập + Thêm (nhiều cái cách dấu phẩy, Enter), Bật hết / Tắt hết, ô bật/tắt kiểu `.reg-tog`, nút X xoá (hỏi xác nhận); lưu hỏng thì trả lại như cũ; badge "x/y đầu mail bật" |
+| Kiểu | `public/static/css/admin.css` | `.reg-dom*` (1 cột trên phone) |
+| Tài liệu | `docs/api-registry.js` | mục `reg_mail_domains` |
+
+API cũ (`/reg/account`, `/reg/methods`, `/reg/restore`, `/reg/settings`) giữ nguyên định dạng. Bản gốc: `backups/pre-reg-maildomains/`.
+Tăng `admin.css?v=185 · admin.js?v=199`.
+
+**Kiểm chứng (trang thật, Edge headless):** PC 1440 + phone 390, sáng/tối, không tràn ngang, 0 lỗi JS.
+Bấm thật: thêm -> API có ngay; bấm ô -> đỏ + API bỏ ra; bấm lại -> về; X -> xoá; Tắt hết -> `[]`; viewer lưu -> 403;
+Reg Account / Restore / Server Mail không bị đổi lây.
+
+**Sự cố khi sửa:** bản vá đầu tiên của `services/reg-settings.js` mất dấu `\` trong regex (viết qua chuỗi template) -> PM2 (watch `services/`)
+nạp file lỗi cú pháp, web sập ~20-30 giây (log 14:04:15) tới khi sửa. Bài học: `node --check` file ở bản nháp TRƯỚC khi ghi vào thư mục đang được watch.
+
+### 69. Setting REG: site lấy mail / số THEO TỪNG PHƯƠNG THỨC + API `/api/reg/config`
+
+**Yêu cầu:** "phone call lên sẽ thấy được config mail or phone nào được bật, và data các site nào được chọn để lấy mail or phone — về sau dễ tích hợp thêm nhiều site hơn"
+
+- Lưu: `mailDomains` (mục 68) -> `sites: { mail:[{domain,enabled}], hotmail:[…], phone:[…], icloud:[…] }` trong `database/reg-settings.json`.
+  Đọc file cũ tự chuyển `mailDomains` -> `sites.mail`. Phương thức thêm sau tự có danh sách site riêng.
+- API mới (công khai, như các API REG khác): `GET /api/reg/config` ->
+  `{ok, regAccount, restoreAccount, methods:[đang bật], config:{ <key>:{label, enabled, sites:[site ĐANG BẬT]} }}`; `?method=mail` -> 1 phương thức (404 nếu không có).
+- `GET /api/reg/mail-domains` GIỮ NGUYÊN (= sites.mail đang bật). `/reg/settings` nhận `sites:{<key>:[…]}` (chỉ thay các key gửi lên) và vẫn nhận `mailDomains` cũ.
+- Giao diện: mục "Site lấy mail / số — theo từng phương thức": tab phương thức (chấm xanh/đỏ = phương thức bật/tắt, số site bật/tổng),
+  cảnh báo khi phương thức đang TẮT; thêm/bật/tắt/xoá/Bật hết/Tắt hết như mục 68 nhưng theo tab đang chọn (nhớ tab bằng localStorage).
+- Tăng `admin.css?v=186 · admin.js?v=200`.
+
+**Kiểm chứng:** code mới chạy thử trên BẢN SAO file cấu hình trước (đọc bản cũ, thêm site phone, phương thức mới `outlook`); `node --check` TRƯỚC khi chép vào
+`services/`/`controllers/`/`routes/` -> không sập lần nào. Trang thật (Edge headless): sang tab Phone -> cảnh báo TẮT; thêm 2 site -> `/api/reg/config` có ngay,
+mail không đổi; tắt 1 site -> bị bỏ khỏi API; xoá -> `[]`; về tab Gmail còn đủ 2 site. PC 1440 tối + phone 390 sáng: không tràn ngang, 0 lỗi JS.
+Reg / Restore / Server Mail không đổi lây. Site test của Phone đã xoá sau khi thử.

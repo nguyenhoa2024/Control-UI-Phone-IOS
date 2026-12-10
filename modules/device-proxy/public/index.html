@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="vi" data-bs-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quản lý Proxy · View Control Gateway</title>
+<link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon-32.png">
+<link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
+<meta name="theme-color" content="#6366f1">
+<script src="/device-proxy/assets/theme.js"></script>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.0.18/index.css" rel="stylesheet">
+<!-- CSS của Dashboard (server chèn tự động từ public/admin/index.html, giữ đúng ?v=) -->
+<!--DP_ADMIN_CSS-->
+<link href="/device-proxy/assets/style.css?v=4" rel="stylesheet">
+</head>
+<body>
+<div id="appView">
+  <div class="d-flex">
+    <!-- Sidebar của Dashboard (server chèn tự động) -->
+    <!--DP_SIDEBAR-->
+
+    <main class="main flex-grow-1">
+      <div class="topbar glass d-flex align-items-center gap-3">
+        <button id="menuToggle" class="btn btn-sm btn-outline-secondary d-md-none"><i class="bi bi-list"></i></button>
+        <button id="sideToggle" class="btn btn-sm btn-outline-secondary d-none d-md-inline-flex" title="Ẩn / hiện menu"><i class="bi bi-list"></i></button>
+        <h5 id="pageTitle" class="m-0">Quản lý Proxy</h5>
+        <span id="pageExtra"></span>
+        <div class="d-flex align-items-center gap-2 ms-auto">
+          <span class="small text-secondary" id="whoami">—</span>
+          <button id="themeToggle" class="btn btn-sm btn-outline-secondary" title="Sáng / Tối" aria-label="Đổi giao diện">🌙</button>
+        </div>
+      </div>
+
+      <div id="content" class="p-3">
+        <ul class="nav nav-pills dp-tabs mb-3">
+          <li class="nav-item"><button class="nav-link active" data-tab="devices"><i class="bi bi-phone"></i> Thiết bị</button></li>
+          <li class="nav-item"><button class="nav-link" data-tab="proxies"><i class="bi bi-hdd-network"></i> Danh sách Proxy</button></li>
+          <li class="nav-item"><button class="nav-link" data-tab="tasks"><i class="bi bi-list-task"></i> Lịch sử Task</button></li>
+          <li class="nav-item"><button class="nav-link" data-tab="settings"><i class="bi bi-gear"></i> Cài đặt &amp; Agent</button></li>
+        </ul>
+
+        <!-- =============== THIẾT BỊ =============== -->
+        <section id="tab-devices" class="dp-pane fade-in">
+          <div class="dp-groups mb-2" id="grpBar"></div>
+          <div class="d-flex flex-wrap gap-2 mb-2 align-items-center dp-toolbar">
+            <input id="devQ" class="form-control form-control-sm" placeholder="Tìm tên / IP…">
+            <select id="devFilter" class="form-select form-select-sm">
+              <option value="">Mọi trạng thái</option><option value="online">Online</option><option value="offline">Offline</option>
+              <option value="noproxy">Chưa có proxy</option><option value="hasproxy">Đã có proxy</option><option value="failed">Task lỗi</option>
+            </select>
+            <button class="btn btn-sm btn-outline-secondary" id="selGroup" title="Chọn mọi máy đang hiển thị"><i class="bi bi-check2-square"></i> Chọn tất cả</button>
+            <span class="dp-sep"></span>
+            <select id="bulkApp" class="form-select form-select-sm" title="Ứng dụng nhận proxy">
+              <option value="shadowrocket">Shadowrocket</option><option value="vietspoof">VietSpoof</option>
+            </select>
+            <button class="btn btn-sm btn-info" id="bulkAssign"><i class="bi bi-magic"></i> Gán tự động</button>
+            <button class="btn btn-sm btn-success" id="bulkTask"><i class="bi bi-send"></i> Gửi Task</button>
+            <button class="btn btn-sm btn-outline-danger" id="bulkUnassign"><i class="bi bi-x-circle"></i> Gỡ proxy</button>
+            <span class="small text-secondary" id="selCount">0 chọn</span>
+          </div>
+          <div class="card-glass p-2"><div class="table-responsive dt-scroll">
+            <table class="table table-hover align-middle mb-0 tbl-sticky">
+              <thead><tr>
+                <th style="width:28px"><input type="checkbox" class="form-check-input" id="devAll"></th>
+                <th>Device</th><th>Nhóm</th><th>Status</th><th>Proxy</th><th>Application</th><th>Task</th><th class="text-end">Action</th>
+              </tr></thead>
+              <tbody id="devBody"><tr><td colspan="8"><div class="state-box"><div class="spinner-border"></div></div></td></tr></tbody>
+            </table>
+          </div></div>
+        </section>
+
+        <!-- =============== PROXY =============== -->
+        <section id="tab-proxies" class="dp-pane fade-in d-none">
+          <div class="row g-2 mb-3" id="pxStats"></div>
+          <details class="card-glass p-3 mb-3" id="importBox" open>
+            <summary class="fw-semibold"><i class="bi bi-upload"></i> Import proxy</summary>
+            <div class="mt-2">
+              <textarea id="impText" class="form-control mono" rows="5" spellcheck="false"
+                placeholder="Mỗi dòng 1 proxy:&#10;host:port&#10;host:port:username:password&#10;username:password@host:port&#10;socks5://username:password@host:port"></textarea>
+              <div class="d-flex flex-wrap gap-2 mt-2 align-items-center dp-toolbar">
+                <input type="file" id="impFile" accept=".txt,text/plain" class="form-control form-control-sm">
+                <select id="impProto" class="form-select form-select-sm" title="Giao thức mặc định khi dòng không ghi giao thức">
+                  <option value="http">Mặc định: HTTP</option><option value="https">Mặc định: HTTPS</option><option value="socks5">Mặc định: SOCKS5</option><option value="socks4">Mặc định: SOCKS4</option>
+                </select>
+                <input id="impLabel" class="form-control form-control-sm" placeholder="Nhãn (tuỳ chọn)">
+                <button class="btn btn-sm btn-info" id="impBtn"><i class="bi bi-check2-circle"></i> Kiểm tra &amp; Import</button>
+              </div>
+              <div id="impResult" class="small mt-2"></div>
+            </div>
+          </details>
+          <div class="d-flex flex-wrap gap-2 mb-2 align-items-center dp-toolbar">
+            <input id="pxQ" class="form-control form-control-sm" placeholder="Tìm host / user / nhãn / port…">
+            <select id="pxStatus" class="form-select form-select-sm">
+              <option value="">Mọi trạng thái</option><option>AVAILABLE</option><option>ASSIGNED</option><option>USED</option><option>ERROR</option>
+            </select>
+            <select id="pxProto" class="form-select form-select-sm">
+              <option value="">Mọi giao thức</option><option value="http">HTTP</option><option value="https">HTTPS</option><option value="socks5">SOCKS5</option><option value="socks4">SOCKS4</option>
+            </select>
+            <button class="btn btn-sm btn-outline-danger ms-auto" id="pxDelSel"><i class="bi bi-trash"></i> Xoá đã chọn</button>
+          </div>
+          <div class="card-glass p-2"><div class="table-responsive dt-scroll">
+            <table class="table table-hover align-middle mb-0 tbl-sticky">
+              <thead><tr>
+                <th style="width:28px"><input type="checkbox" class="form-check-input" id="pxAll"></th>
+                <th>#</th><th>Proxy</th><th>Auth</th><th>Nhãn</th><th>Trạng thái</th><th>Đang gán</th><th>Kiểm tra</th><th class="text-end">Thao tác</th>
+              </tr></thead>
+              <tbody id="pxBody"></tbody>
+            </table>
+          </div></div>
+        </section>
+
+        <!-- =============== TASK =============== -->
+        <section id="tab-tasks" class="dp-pane fade-in d-none">
+          <div class="d-flex flex-wrap gap-2 mb-2 align-items-center dp-toolbar">
+            <select id="tkStatus" class="form-select form-select-sm">
+              <option value="">Mọi trạng thái</option><option>PENDING</option><option>DISPATCHED</option><option>RUNNING</option><option>SUCCESS</option><option>FAILED</option><option>TIMEOUT</option><option>CANCELLED</option>
+            </select>
+            <select id="tkDevice" class="form-select form-select-sm"><option value="">Mọi device</option></select>
+            <button class="btn btn-sm btn-outline-secondary" id="tkReload" title="Tải lại"><i class="bi bi-arrow-clockwise"></i></button>
+          </div>
+          <div class="card-glass p-2"><div class="table-responsive dt-scroll">
+            <table class="table table-hover align-middle mb-0 tbl-sticky">
+              <thead><tr><th>Thời gian</th><th>Device</th><th>App</th><th>Proxy</th><th>Trạng thái</th><th>Lượt</th><th>Kết quả</th><th class="text-end">Thao tác</th></tr></thead>
+              <tbody id="tkBody"></tbody>
+            </table>
+          </div></div>
+        </section>
+
+        <!-- =============== CÀI ĐẶT =============== -->
+        <section id="tab-settings" class="dp-pane fade-in d-none">
+          <div class="row g-3">
+            <div class="col-12 col-lg-6">
+              <div class="card-glass p-3 h-100">
+                <h6 class="mb-3"><i class="bi bi-sliders"></i> Cấu hình Task Queue</h6>
+                <label class="form-label small mb-1">Server URL (phone gọi về) — để trống = tự lấy IP LAN</label>
+                <input id="stUrl" class="form-control form-control-sm mb-1 mono" placeholder="http://192.168.x.x:8000">
+                <div class="small text-secondary mb-2">Đang dùng: <code id="stEff"></code></div>
+                <div class="row g-2">
+                  <div class="col-6"><label class="form-label small mb-1">Số lần thử tối đa</label><input id="stMax" type="number" class="form-control form-control-sm"></div>
+                  <div class="col-6"><label class="form-label small mb-1">Hạn nhận task (giây)</label><input id="stDisp" type="number" class="form-control form-control-sm"></div>
+                  <div class="col-6"><label class="form-label small mb-1">Hạn chạy task (giây)</label><input id="stRun" type="number" class="form-control form-control-sm"></div>
+                  <div class="col-6"><label class="form-label small mb-1">Request timeout (giây)</label><input id="stTo" type="number" class="form-control form-control-sm"></div>
+                  <div class="col-6"><label class="form-label small mb-1">Polling (giây, agent LOOP)</label><input id="stPoll" type="number" class="form-control form-control-sm"></div>
+                  <div class="col-6 d-flex align-items-end"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="stEn"><label class="form-check-label small" for="stEn">Tự gửi task xuống phone</label></div></div>
+                  <div class="col-12"><hr class="my-1"><b class="small">Shadowrocket</b></div>
+                  <div class="col-12 col-sm-6"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="stSrClear"><label class="form-check-label small" for="stSrClear">Xoá hết server cũ trước khi add</label></div></div>
+                  <div class="col-12 col-sm-6"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="stSrSel"><label class="form-check-label small" for="stSrSel">Chọn proxy vừa add làm server chính</label></div></div>
+                </div>
+                <button class="btn btn-sm btn-info mt-3" id="stSave"><i class="bi bi-save"></i> Lưu</button>
+              </div>
+            </div>
+            <div class="col-12 col-lg-6">
+              <div class="card-glass p-3 h-100">
+                <h6 class="mb-3"><i class="bi bi-cpu"></i> XTouch Agent</h6>
+                <p class="small text-secondary mb-2">Mặc định server tự gửi agent (ONESHOT) xuống phone khi máy <b>online và rảnh</b> — không cần cài gì.
+                Bản LOOP chạy liên tục và <b>chiếm slot script XTouch</b>, chỉ dùng khi phone không nhận lệnh /spawn từ server.</p>
+                <label class="form-label small mb-1">Device</label>
+                <select id="agDev" class="form-select form-select-sm mb-2"></select>
+                <div class="d-flex flex-wrap gap-2">
+                  <button class="btn btn-sm btn-outline-info" id="agOne"><i class="bi bi-download"></i> Agent ONESHOT</button>
+                  <button class="btn btn-sm btn-outline-info" id="agLoop"><i class="bi bi-download"></i> Agent LOOP</button>
+                  <button class="btn btn-sm btn-outline-warning" id="agTok"><i class="bi bi-key"></i> Tạo lại Device Token</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- Modal: Manage device -->
+<div class="modal fade" id="mManage" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">
+  <div class="modal-header"><h6 class="modal-title" id="mgTitle">Device</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <div id="mgInfo" class="small mb-2"></div>
+    <label class="form-label small mb-1">Ứng dụng</label>
+    <select id="mgApp" class="form-select form-select-sm mb-2"><option value="shadowrocket">Shadowrocket</option><option value="vietspoof">VietSpoof</option></select>
+    <label class="form-label small mb-1">Proxy</label>
+    <select id="mgProxy" class="form-select form-select-sm mb-2"></select>
+    <div class="form-text mb-2" id="mgNote"></div>
+    <div class="d-flex flex-wrap gap-2">
+      <button class="btn btn-sm btn-info" id="mgAssign"><i class="bi bi-link-45deg"></i> Gán / Đổi proxy</button>
+      <button class="btn btn-sm btn-success" id="mgTask"><i class="bi bi-send"></i> Gửi Task</button>
+      <button class="btn btn-sm btn-outline-danger" id="mgUnassign"><i class="bi bi-x-circle"></i> Gỡ proxy</button>
+    </div>
+    <hr>
+    <b class="small d-block mb-1">Lịch sử task</b>
+    <div id="mgTasks" class="small"></div>
+  </div>
+</div></div></div>
+
+<!-- Modal: Edit proxy -->
+<div class="modal fade" id="mEdit" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+  <div class="modal-header"><h6 class="modal-title">Sửa proxy <span id="edId"></span></h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <div class="row g-2">
+      <div class="col-5"><label class="form-label small mb-1">Giao thức</label><select id="edProto" class="form-select form-select-sm"><option value="http">HTTP</option><option value="https">HTTPS</option><option value="socks5">SOCKS5</option><option value="socks4">SOCKS4</option></select></div>
+      <div class="col-7"><label class="form-label small mb-1">Trạng thái</label><select id="edStatus" class="form-select form-select-sm"><option>AVAILABLE</option><option>ASSIGNED</option><option>USED</option><option>ERROR</option></select></div>
+      <div class="col-8"><label class="form-label small mb-1">Host</label><input id="edHost" class="form-control form-control-sm mono"></div>
+      <div class="col-4"><label class="form-label small mb-1">Port</label><input id="edPort" type="number" class="form-control form-control-sm"></div>
+      <div class="col-6"><label class="form-label small mb-1">Username</label><input id="edUser" class="form-control form-control-sm" autocomplete="off"></div>
+      <div class="col-6"><label class="form-label small mb-1">Password (trống = giữ nguyên)</label><input id="edPass" type="password" class="form-control form-control-sm" autocomplete="new-password"></div>
+      <div class="col-12"><label class="form-label small mb-1">Nhãn</label><input id="edLabel" class="form-control form-control-sm"></div>
+      <div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" id="edClear"><label class="form-check-label small" for="edClear">Bỏ xác thực (xoá user/pass)</label></div></div>
+    </div>
+  </div>
+  <div class="modal-footer"><button class="btn btn-sm btn-info" id="edSave">Lưu</button></div>
+</div></div></div>
+
+<!-- Modal: Log -->
+<div class="modal fade" id="mLog" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">
+  <div class="modal-header"><h6 class="modal-title" id="lgTitle">Log</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body"><div id="lgBody" class="small mono"></div></div>
+</div></div></div>
+
+<div class="toast-container position-fixed bottom-0 end-0 p-3" id="toasts"></div>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="/device-proxy/assets/app.js?v=6"></script>
+</body>
+</html>

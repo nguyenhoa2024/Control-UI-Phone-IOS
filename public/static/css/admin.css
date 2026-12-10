@@ -1667,3 +1667,136 @@ button, .btn, .ca-file, [role="button"] { touch-action: manipulation; }
 
 /* Hai công tắc tổng (Reg Account · Restore Account) xếp dọc, cách nhau đều */
 .reg-master + .reg-master{margin-top:10px}
+
+/* Setting REG — Đầu Gmail (site lấy mail): ô bật/tắt + nút xoá */
+.reg-head-gap{margin-top:28px}
+.reg-dom-add{display:flex;gap:8px;flex-wrap:wrap;margin:-4px 0 14px}
+.reg-dom-add .form-control{flex:1 1 260px;min-width:0;height:38px}
+.reg-dom-add .btn{height:38px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.reg-dom-grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+.reg-dom{padding-right:40px;user-select:none}
+.reg-dom .reg-name{word-break:break-all;line-height:1.25}
+.reg-dom-del{position:absolute;right:8px;bottom:8px;width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border-radius:8px;color:var(--s-sub);font-size:.78rem;transition:var(--s-t)}
+.reg-dom-del:hover{background:var(--s-danger-soft);color:var(--s-danger)}
+@media (max-width: 767.98px){
+  .reg-dom-grid{grid-template-columns:1fr}
+  .reg-dom-add .form-control{flex:1 1 100%}
+  .reg-dom-add .btn{flex:1 1 auto;justify-content:center}
+}
+/* Setting REG — tab chọn phương thức cho danh sách site */
+.reg-site-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.reg-site-tab{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--s-border);background:var(--s-card);color:var(--s-text);font:inherit;font-size:.88rem;font-weight:700;cursor:pointer;transition:var(--s-t)}
+.reg-site-tab:hover{border-color:var(--s-primary)}
+.reg-site-tab.active{border-color:var(--s-primary);background:color-mix(in srgb,var(--s-primary) 12%,transparent);color:var(--s-primary)}
+.reg-site-dot{width:8px;height:8px;border-radius:50%;background:var(--s-danger);flex:none}
+.reg-site-tab.m-on .reg-site-dot{background:var(--s-success)}
+.reg-site-cnt{font-size:.7rem;font-weight:800;padding:1px 8px;border-radius:999px;background:var(--s-hover);color:var(--s-sub)}
+.reg-site-tab.active .reg-site-cnt{background:color-mix(in srgb,var(--s-primary) 18%,transparent);color:var(--s-primary)}
+.reg-site-warn{grid-column:1/-1;font-size:.82rem;padding:9px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--s-danger) 35%,transparent);background:var(--s-danger-soft);color:var(--s-danger)}
+@media (max-width: 767.98px){
+  .reg-site-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+  .reg-site-tabs::-webkit-scrollbar{display:none}
+  .reg-site-tab{flex:none}
+}
+
+/* ===================== Setting REG v2 — gọn / sạch (2026-12-01) =====================
+   3 thẻ: Công tắc chung · Phương thức verify · Site lấy mail/số. Chỉ đè giao diện,
+   giữ nguyên class/id mà admin.js dùng (.reg-master, .reg-tog, .reg-state, #regDomGrid...). */
+.reg-v2{max-width:900px;display:flex;flex-direction:column;gap:16px}
+.reg-v2 .reg-card{background:var(--s-card);border:1px solid var(--s-border);border-radius:var(--s-r-card);box-shadow:var(--s-sh-sm);padding:16px 18px}
+.reg-v2 .reg-card-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.reg-v2 .reg-card-t{display:flex;align-items:center;gap:8px;font-size:.98rem;font-weight:700;color:var(--s-text)}
+.reg-v2 .reg-card-t i{color:var(--s-primary)}
+.reg-v2 .reg-card-note{font-size:.76rem;color:var(--s-sub);text-align:right}
+/* Công tắc chung: hàng ngăn bằng đường kẻ, không còn thẻ to viền màu */
+.reg-v2 .reg-master{margin:0;padding:12px 0;border:0;border-radius:0;box-shadow:none;background:none}
+.reg-v2 .reg-card-h + .reg-master{padding-top:2px}
+.reg-v2 .reg-master + .reg-master{margin-top:0;border-top:1px solid var(--s-border)}
+.reg-v2 .reg-master:last-child{padding-bottom:0}
+.reg-v2 .reg-master-l{display:flex;align-items:center;gap:12px;min-width:0}
+.reg-v2 .reg-master-txt{min-width:0}
+.reg-v2 .reg-ico{width:36px;height:36px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;flex:none;font-size:1.05rem;background:var(--s-danger-soft);color:var(--s-danger);transition:var(--s-t)}
+.reg-v2 .reg-master.on .reg-ico{background:var(--s-success-soft);color:var(--s-success)}
+.reg-v2 .reg-master-title{font-size:.94rem}
+.reg-v2 .reg-master-sub{font-size:.78rem;margin-top:1px}
+.reg-v2 .reg-master-r{flex-direction:row;align-items:center;gap:10px;flex:none}
+.reg-v2 .reg-master-state{font-size:.64rem;padding:3px 9px;border-radius:999px}
+.reg-v2 .reg-master.on .reg-master-state{background:var(--s-success-soft)}
+.reg-v2 .reg-master.off .reg-master-state{background:var(--s-danger-soft)}
+.reg-v2 .reg-switch{width:44px;height:24px}
+.reg-v2 .reg-switch-knob{width:18px;height:18px}
+.reg-v2 .reg-switch.on .reg-switch-knob{left:23px}
+/* Ô bật/tắt (phương thức + site): hàng thấp  ● Tên ........ [BẬT] */
+.reg-v2 .reg-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.reg-v2 .reg-tog{flex-direction:row;align-items:center;gap:10px;height:44px;padding:0 12px;border:1px solid var(--s-border);border-radius:10px;box-shadow:none;background:var(--s-card)}
+.reg-v2 .reg-tog .reg-dot{position:static;flex:none;width:8px;height:8px}
+.reg-v2 .reg-tog .reg-name{flex:1;min-width:0;font-size:.88rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reg-v2 .reg-tog .reg-state{margin:0;flex:none;font-size:.62rem;padding:2px 8px}
+.reg-v2 .reg-tog.on{border-color:color-mix(in srgb,var(--s-success) 45%,var(--s-border));background:color-mix(in srgb,var(--s-success) 7%,var(--s-card))}
+.reg-v2 .reg-tog.off .reg-name{color:var(--s-sub)}
+.reg-v2 .reg-tog.on:hover,.reg-v2 .reg-tog.off:hover{border-color:var(--s-primary)}
+/* Tab phương thức: segmented control */
+.reg-v2 .reg-site-tabs{display:inline-flex;flex-wrap:wrap;gap:4px;padding:4px;border-radius:12px;background:var(--s-hover);border:1px solid var(--s-border);margin:0 0 12px;max-width:100%}
+.reg-v2 .reg-site-tab{height:32px;padding:0 12px;border:0;border-radius:9px;background:transparent;font-size:.84rem;color:var(--s-sub)}
+.reg-v2 .reg-site-tab:hover{color:var(--s-text)}
+.reg-v2 .reg-site-tab.active{background:var(--s-card);color:var(--s-text);box-shadow:var(--s-sh-sm)}
+.reg-v2 .reg-site-cnt{background:transparent;padding:0 2px}
+.reg-v2 .reg-site-tab.active .reg-site-cnt{background:color-mix(in srgb,var(--s-primary) 15%,transparent);color:var(--s-primary);padding:1px 7px}
+/* Thanh thêm site */
+.reg-v2 .reg-dom-add{display:flex;flex-wrap:nowrap;gap:8px;margin:0 0 6px}
+.reg-v2 .reg-dom-in{flex:1;min-width:0;flex-wrap:nowrap}
+.reg-v2 .reg-dom-in .form-control{flex:1 1 auto;height:36px}
+.reg-v2 .reg-dom-in .btn{flex:none}
+.reg-v2 .reg-dom-add .btn{height:36px;font-size:.84rem;padding:0 12px}
+.reg-v2 .reg-dom-bulk{display:flex;gap:6px;flex:none}
+.reg-v2 .reg-hint{font-size:.74rem;color:var(--s-sub);margin:0 0 12px}
+/* Danh sách site */
+.reg-v2 .reg-dom-grid{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
+.reg-v2 .reg-dom{padding-right:6px}
+.reg-v2 .reg-dom .reg-name{word-break:normal;line-height:1.2}
+.reg-v2 .reg-dom-del{position:static;flex:none;width:28px;height:28px}
+.reg-v2 .reg-site-warn{margin:0}
+.reg-v2 .reg-empty{grid-column:1/-1;padding:16px;text-align:center;font-size:.82rem;color:var(--s-sub);border:1px dashed var(--s-border);border-radius:10px}
+.reg-v2 .reg-empty i{margin-right:4px}
+/* Laptop nhỏ / tablet */
+@media (max-width:991.98px){
+  .reg-v2{max-width:100%}
+}
+/* Tablet dọc / điện thoại ngang */
+@media (max-width:767.98px){
+  .reg-v2 .reg-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .reg-v2 .reg-dom-grid{grid-template-columns:1fr}
+  .reg-v2 .reg-dom-add{flex-wrap:wrap}
+  .reg-v2 .reg-dom-in{flex:1 1 100%}
+  .reg-v2 .reg-dom-in .form-control{flex:1 1 auto}
+  .reg-v2 .reg-dom-in .btn{flex:none}
+  .reg-v2 .reg-dom-bulk{flex:1 1 100%}
+  .reg-v2 .reg-dom-bulk .btn{flex:1 1 0;justify-content:center}
+  .reg-v2 .reg-site-tabs{display:flex;flex-wrap:nowrap;overflow-x:auto}
+}
+/* Điện thoại */
+@media (max-width:576px){
+  .reg-v2{gap:12px}
+  .reg-v2 .reg-card{padding:14px}
+  .reg-v2 .reg-card-h{flex-wrap:wrap;gap:2px 10px;margin-bottom:10px}
+  .reg-v2 .reg-card-note{text-align:left;font-size:.72rem}
+  .reg-v2 .reg-master{padding:10px 0;gap:10px}
+  .reg-v2 .reg-master-r{flex-direction:row}
+  .reg-v2 .reg-master-state{display:none}
+  .reg-v2 .reg-master-sub{font-size:.74rem}
+  .reg-v2 .reg-ico{width:32px;height:32px;font-size:.95rem}
+  .reg-v2 .reg-tog{height:42px;padding:0 10px}
+  .reg-v2 .reg-tog .reg-name{font-size:.85rem}
+}
+
+/* ===== Logo PR (2026-12-02) ===== */
+.sidebar .brand{display:flex;align-items:center;gap:10px}
+.sidebar .brand .brand-logo{width:30px;height:30px;flex:none;border-radius:8px;box-shadow:0 4px 12px rgba(99,102,241,.35)}
+body.side-collapsed .sidebar .brand{justify-content:center}
+.login-logo{display:block;margin:0 auto;width:64px;height:64px;border-radius:17px;box-shadow:0 10px 28px rgba(99,102,241,.38)}
+
+/* Kéo thả sắp xếp chip nhóm (Control All) */
+.ca-gchip.del{cursor:grab;touch-action:pan-x}
+.ca-gsorting .ca-gchip.del{transition:none}
+.ca-gchip.ca-gdrag{cursor:grabbing;opacity:.92;transform:scale(1.06);border-color:var(--ca-acc);border-style:dashed;box-shadow:0 6px 18px rgba(59,130,246,.35);z-index:2;position:relative}
+body:has(.ca-gsorting){cursor:grabbing;user-select:none}

@@ -60,6 +60,39 @@ function homeSlot(key, fn) {
   return mine;
 }
 
+/* Bật/tắt DỊCH VỤ ĐỊNH VỊ iOS (công tắc trong Cài đặt > Quyền riêng tư > Dịch vụ định vị).
+   XXTouch không có hàm device.* cho việc này. [CLLocationManager setLocationServicesEnabled:] chỉ đổi
+   bộ nhớ đệm trong tiến trình XXTouch, iOS KHÔNG nhận -> báo thành công giả (đã bắt được lỗi này).
+   Cách THẬT: ghi pref com.apple.locationd/LocationServicesEnabledIn8.0 (user mobile) qua CFPreferences,
+   báo locationd + khởi động lại nó (launchd tự bật lại), rồi hỏi lại cfprefsd xem đã đúng giá trị chưa.
+   Sai -> error() -> luaChecked báo LỖI THẬT. Đã xác minh bằng ảnh Cài đặt trên iOS 15.8.5 & 16.1.2. */
+function locationServicesLua(want) {
+  const w = want ? 'true' : 'false';
+  return [
+    "local ffi=require('ffi')",
+    "pcall(ffi.cdef,[[ typedef const void* CFTypeRef; typedef const void* CFStringRef; typedef unsigned char Boolean;",
+    "  CFStringRef CFStringCreateWithCString(const void*, const char*, unsigned int);",
+    "  void CFPreferencesSetValue(CFStringRef, CFTypeRef, CFStringRef, CFStringRef, CFStringRef);",
+    "  Boolean CFPreferencesSynchronize(CFStringRef, CFStringRef, CFStringRef);",
+    "  CFTypeRef CFPreferencesCopyValue(CFStringRef, CFStringRef, CFStringRef, CFStringRef); Boolean CFBooleanGetValue(CFTypeRef);",
+    "  void* dlsym(void*, const char*); unsigned int notify_post(const char*); ]])",
+    "local C=ffi.C local RD=ffi.cast('void*',-2)",
+    "local function S(s) return C.CFStringCreateWithCString(nil,s,0x08000100) end",
+    "local val=ffi.cast('CFTypeRef*',C.dlsym(RD," + (want ? "'kCFBooleanTrue'" : "'kCFBooleanFalse'") + "))[0]",
+    "local anyHost=ffi.cast('CFStringRef*',C.dlsym(RD,'kCFPreferencesAnyHost'))[0]",
+    "local dom,usr=S('com.apple.locationd'),S('mobile')",
+    "local key=S('LocationServicesEnabledIn8.0')",
+    "C.CFPreferencesSetValue(key,val,dom,usr,anyHost)",
+    "C.CFPreferencesSynchronize(dom,usr,anyHost)",
+    "C.notify_post('com.apple.locationd/Prefs')",
+    "os.execute('killall -9 locationd')",
+    "sys.msleep(800)",
+    // Hỏi lại cfprefsd (nơi giữ cấu hình THẬT, Cài đặt cũng đọc ở đây). File plist trên đĩa được ghi trễ vài giây -> không dùng để kiểm.
+    "C.CFPreferencesSynchronize(dom,usr,anyHost) local v=C.CFPreferencesCopyValue(key,dom,usr,anyHost) local now=(v~=nil) and (C.CFBooleanGetValue(v)~=0) or false",
+    "if now~=" + w + " then error('Đã gửi lệnh nhưng định vị vẫn đang '..(now and 'BẬT' or 'TẮT')) end",
+  ].join('\n');
+}
+
 /** Chạy 1 command trên 1 device. payload đã được controller validate. */
 async function run(commandId, device, payload) {
   const cmd = registry.get(commandId);
@@ -311,6 +344,12 @@ async function run(commandId, device, payload) {
       await simpleLua(device, 'gps.fake(' + lat + ',' + lng + ')'); return { data: { lat, lng } };
     }
     case 'location.clear': { await simpleLua(device, 'gps.clear()'); return { data: { cleared: true } }; }
+    case 'location.servicesOn':
+    case 'location.servicesOff': {
+      const want = commandId === 'location.servicesOn';
+      await client.luaChecked(device, locationServicesLua(want), 2200); // script ~1s -> chờ 2.2s mới đọc kết quả (simpleLua cố định 320ms, quá sớm)
+      return { data: { locationServices: want ? 'on' : 'off' } };
+    }
     default: { const e = new Error('Adapter chưa cài lệnh này'); e.code = 'UNSUPPORTED'; throw e; }
   }
 }

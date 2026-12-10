@@ -1,0 +1,58 @@
+/* Device Proxy Manager — CHỈ bổ sung nhỏ. Giao diện chính dùng chung admin.css + stripe.css của Dashboard. */
+.dp-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: .25rem; }
+.dp-tabs::-webkit-scrollbar { display: none; }
+.dp-tabs .nav-link { white-space: nowrap; }
+.dp-toolbar > .form-control, .dp-toolbar > .form-select { width: auto; min-width: 140px; flex: 0 1 220px; }
+.dp-sep { flex: 1 1 auto; }
+.dp-groups { display: flex; flex-wrap: wrap; gap: .35rem; }
+.dp-gchip { border: 1px solid var(--glass-brd, var(--bs-border-color)); background: transparent; color: inherit; border-radius: 999px; padding: .2rem .7rem; font-size: .82rem; cursor: pointer; line-height: 1.4; }
+.dp-gchip .n { opacity: .65; font-size: .75rem; margin-left: .25rem; }
+.dp-gchip.active { border-color: var(--accent, var(--bs-info)); color: var(--accent, var(--bs-info)); font-weight: 600; background: rgba(34, 211, 238, .08); }
+.dp-gtag { font-size: .72rem; border: 1px solid var(--glass-brd, var(--bs-border-color)); border-radius: 6px; padding: .05rem .4rem; white-space: nowrap; }
+.dp-table-cell-wrap { white-space: normal; min-width: 200px; max-width: 420px; }
+.st-AVAILABLE { color: var(--bs-success); } .st-ASSIGNED { color: var(--bs-primary); } .st-USED { color: var(--bs-info); } .st-ERROR { color: var(--bs-danger); }
+.dp-log-row { border-bottom: 1px dashed var(--bs-border-color); padding: .25rem 0; word-break: break-word; }
+.dp-log-row.error { color: var(--bs-danger); } .dp-log-row.warn { color: var(--bs-warning-text-emphasis); }
+.dp-stat-btn { cursor: pointer; }
+#importBox summary { cursor: pointer; }
+
+/* ===== ĐỒNG BỘ KÍCH THƯỚC (chỉ trong trang Quản lý Proxy) =====
+   stripe.css đặt padding .5rem cho .form-control/.form-select (đè cả bản -sm) nên ô nhập cao ~38px
+   còn .btn-sm ~31px -> lệch. Chốt 1 chiều cao cho mọi điều khiển cùng hàng. */
+:root { --dp-h: 34px; --dp-h-row: 30px; }
+
+/* Thanh công cụ + form trong trang: ô nhập, ô chọn, nút cùng cao 34px */
+#content .form-control-sm, #content .form-select-sm, #content .btn-sm,
+.modal .form-control-sm, .modal .form-select-sm, .modal .btn-sm {
+  height: var(--dp-h); min-height: var(--dp-h); font-size: .84rem; border-radius: 10px;
+}
+#content .form-control-sm, .modal .form-control-sm { padding: 0 .75rem; line-height: calc(var(--dp-h) - 2px); }
+#content .form-select-sm, .modal .form-select-sm { padding: 0 2rem 0 .75rem; line-height: calc(var(--dp-h) - 2px); background-position: right .65rem center; }
+#content .btn-sm, .modal .btn-sm {
+  display: inline-flex; align-items: center; justify-content: center; gap: .35rem;
+  padding: 0 .8rem; line-height: 1; white-space: nowrap;
+}
+/* Ô chọn file: nút "Choose File" bên trong cũng cao bằng ô */
+#content input[type=file].form-control-sm { padding: 0 .75rem 0 0; }
+#content input[type=file].form-control-sm::file-selector-button { height: 100%; margin: 0 .6rem 0 0; padding: 0 .75rem; }
+
+/* Nút trong BẢNG: 30px; nút chỉ có icon thì vuông 30x30 */
+#content table .btn-sm { height: var(--dp-h-row); min-height: var(--dp-h-row); padding: 0 .65rem; font-size: .8rem; border-radius: 9px; margin: 1px; }
+#content table .btn-sm.icon { width: var(--dp-h-row); padding: 0; }
+
+/* Chip nhóm Control All: cùng cao 30px */
+.dp-gchip { height: var(--dp-h-row); display: inline-flex; align-items: center; padding: 0 .75rem; }
+
+/* Tab trên cùng: cao đều */
+.dp-tabs .nav-link { height: 36px; display: inline-flex; align-items: center; gap: .35rem; padding: 0 .9rem; font-size: .88rem; }
+
+/* Laptop */
+@media (max-width: 1199.98px) { .tbl-sticky { font-size: .86rem; } }
+/* Phone */
+@media (max-width: 767.98px) {
+  .dp-toolbar > .form-control, .dp-toolbar > .form-select { flex: 1 1 45%; min-width: 0; }
+  .dp-toolbar > .btn { flex: 1 1 auto; }
+  .dp-sep { display: none; }
+  .dp-groups { flex-wrap: nowrap; overflow-x: auto; padding-bottom: .25rem; scrollbar-width: none; }
+  .dp-gchip { flex: 0 0 auto; }
+}

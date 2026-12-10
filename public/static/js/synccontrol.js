@@ -843,7 +843,7 @@
       { g: 'Màn hình', cmds: ['screenshot'] },
       { g: 'Hệ thống', cmds: ['navigation.home', 'navigation.appSwitcher', 'power.lock', 'power.wake', 'power.restart', 'power.respring', 'volume.up', 'volume.down'] },
       { g: 'Kết nối', cmds: ['device.wifiOn', 'device.wifiOff', 'device.airplaneOn', 'device.airplaneOff', 'device.bluetoothOn', 'device.bluetoothOff', 'device.flashOn', 'device.flashOff'] },
-      { g: 'Vị trí', cmds: ['location.set', 'location.clear'] },
+      { g: 'Vị trí', cmds: ['location.servicesOn', 'location.servicesOff', 'location.set', 'location.clear'] },
       { g: 'Công cụ', cmds: ['script.run', 'script.stop', 'app.clearData', 'navigation.back', 'proxy.set'] },
     ];
     var SDC_APPS = [

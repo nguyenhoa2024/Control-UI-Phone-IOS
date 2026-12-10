@@ -57,6 +57,8 @@ router.post('/auth/change-account', requireAdmin, verifyCsrf, h(authC.changeAcco
 router.get('/reg/account', h(regC.publicAccount)); // GET /api/reg/account -> { ok, enabled:true|false }
 router.get('/reg/methods', h(regC.publicMethods)); // GET /api/reg/methods -> { ok, methods:[...] }
 router.get('/reg/restore', h(regC.publicRestore)); // GET /api/reg/restore -> { ok, enabled:true|false }
+router.get('/reg/config', h(regC.publicConfig)); // GET /api/reg/config -> { ok, regAccount, restoreAccount, methods, config:{<key>:{label,enabled,sites}} }
+router.get('/reg/mail-domains', h(regC.publicMailDomains)); // GET /api/reg/mail-domains -> { ok, domains:[...] } (đầu Gmail đang BẬT)
 
 /* ----------------------- Từ đây yêu cầu ADMIN ----------------------- */
 router.use(requireAdmin);

@@ -369,7 +369,9 @@
   }
 
   async function regenKey() {
-    if (!confirm('Đổi API Key mới? Key hiện tại sẽ NGỪNG hoạt động ngay lập tức.')) return;
+    // Hộp xác nhận của Dashboard (admin.js) — không dùng confirm() của trình duyệt.
+    const ok = await window.confirmDialog({ title: 'Đổi API Key mới?', message: 'Key hiện tại sẽ NGỪNG hoạt động ngay lập tức — mọi phone/tool đang dùng key cũ phải cập nhật.', confirmText: 'Đổi key', confirmIcon: 'bi-arrow-repeat' });
+    if (!ok) return;
     const btns = document.querySelectorAll('.ad-key-regen');
     btns.forEach((b) => { b.disabled = true; b.innerHTML = '<span class="spinner-border spinner-border-sm"></span>'; });
     try {

@@ -52,7 +52,7 @@ async function execute(o) {
 
   const ids = Array.isArray(o.deviceIds) ? o.deviceIds.slice(0, 1000) : [];
   const conc = Math.min(50, Math.max(1, Number(o.concurrency) || 10));
-  const opts = { retry: Math.min(3, Math.max(0, Number(o.retry) || 0)), timeout: Math.min(30000, Math.max(1000, Number(o.timeout) || 8000)) };
+  const opts = { retry: Math.min(3, Math.max(0, Number(o.retry) || 0)), timeout: Math.min(30000, Math.max(1000, Number(o.timeout) || cmd.timeout || 8000)) }; // cmd.timeout: lệnh chậm tự khai (vd bật/tắt định vị)
   const payload = o.payload || {};
 
   // Nạp device + lọc: chỉ view control; offline -> skipped ngay (không gửi lệnh vô ích)
